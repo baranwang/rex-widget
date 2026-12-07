@@ -155,6 +155,19 @@ function toSeasonNativeId(seasonId: string): string {
   return /^ss\d+$/i.test(trimmed) ? trimmed.toLowerCase() : `ss${trimmed}`;
 }
 
+function formatBilibiliPlayCount(iconText?: string, view?: number): string | undefined {
+  const trimmed = iconText?.trim();
+  if (trimmed) {
+    return trimmed.endsWith("播放") ? trimmed : `${trimmed}播放`;
+  }
+  if (typeof view === "number" && Number.isFinite(view) && view > 0) {
+    if (view >= 100_000_000) return `${(view / 100_000_000).toFixed(1)}亿播放`;
+    if (view >= 10_000) return `${(view / 10_000).toFixed(1)}万播放`;
+    return `${Math.round(view)}播放`;
+  }
+  return undefined;
+}
+
 function rankItemToRawItem(item: BilibiliRankItem, rank: number, channel: BilibiliChannelConfig): RawChartItem | null {
   const nativeId = toSeasonNativeId(item.season_id);
   const title = item.title.trim();
@@ -163,7 +176,9 @@ function rankItemToRawItem(item: BilibiliRankItem, rank: number, channel: Bilibi
   const indexShow = item.new_ep?.index_show?.trim() || "";
   const releaseDate = parseBilibiliReleaseDate(indexShow);
   const rating = parseBilibiliRating(item.rating);
-  const subtitle = indexShow || item.desc.trim() || item.badge.trim() || undefined;
+  const ratingLabel = rating !== undefined ? `${rating}分` : undefined;
+  const playLabel = formatBilibiliPlayCount(item.icon_font?.text, item.stat?.view);
+  const subtitle = [ratingLabel, playLabel].filter(Boolean).join(" · ") || undefined;
   const posterUrl = normalizeImageUrl(item.cover);
   const backdropUrl = normalizeImageUrl(item.ss_horizontal_cover || item.new_ep?.cover);
 
@@ -194,8 +209,9 @@ function indexItemToRawItem(
   const indexShow = item.index_show.trim();
   const releaseDate = parseBilibiliReleaseDate(indexShow);
   const rating = parseBilibiliRating(item.score);
-  const subtitle = item.order.trim() || indexShow || item.subTitle.trim() || item.badge.trim() || undefined;
   const description = item.subTitle.trim() || undefined;
+  const orderLabel = item.order.trim() || undefined;
+  const subtitle = description || orderLabel || (rating !== undefined ? `${rating}分` : undefined) || undefined;
   const posterUrl = normalizeImageUrl(item.cover);
   const backdropUrl = normalizeImageUrl(item.first_ep?.cover);
 

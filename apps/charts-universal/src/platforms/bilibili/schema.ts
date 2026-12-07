@@ -9,6 +9,17 @@ export const bilibiliRankItemSchema = z.looseObject({
   badge: z.string().optional().default(""),
   rating: z.string().optional().default(""),
   rank: z.number().optional(),
+  icon_font: z
+    .looseObject({
+      text: z.string().optional(),
+    })
+    .optional(),
+  stat: z
+    .looseObject({
+      view: z.number().optional(),
+      follow: z.number().optional(),
+    })
+    .optional(),
   new_ep: z
     .looseObject({
       cover: z.string().optional(),

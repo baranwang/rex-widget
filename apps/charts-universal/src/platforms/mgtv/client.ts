@@ -144,6 +144,20 @@ function normalizeImageUrl(url?: string): string | undefined {
 
 const CLIP_TITLE_NOISE = /(?:花絮|特辑|专访|预告|官宣|杀青|片花|看点|抢先看)/;
 
+function formatMgtvSubtitle(raw?: string): string | undefined {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return undefined;
+  if (/[,，]/.test(trimmed)) {
+    const names = trimmed
+      .split(/[,，]/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    return names.length ? names.join(" · ") : undefined;
+  }
+  return trimmed;
+}
+
 function piankuDocToRawItem(doc: MgtvPiankuDoc, rank: number, channel: MgtvChannelConfig): RawChartItem | null {
   const nativeId = doc.clipId.trim();
   const title = doc.title.trim();
@@ -155,8 +169,8 @@ function piankuDocToRawItem(doc: MgtvPiankuDoc, rank: number, channel: MgtvChann
     .slice(0, 3);
   const genreTitle = genres.length ? genres.join(" / ") : undefined;
   const releaseDate = /^\d{4}$/.test(doc.year.trim()) ? doc.year.trim() : undefined;
-  const subtitle = doc.updateInfo.trim() || doc.rightCorner?.text?.trim() || undefined;
   const description = doc.story.trim() || undefined;
+  const subtitle = formatMgtvSubtitle(doc.subtitle) || description || genreTitle || undefined;
   const posterUrl = normalizeImageUrl(doc.img || doc.imgV);
   const backdropUrl = normalizeImageUrl(doc.imgUrlH);
 
@@ -183,7 +197,7 @@ function dynamicItemToRawItem(item: MgtvDynamicItem, rank: number, channel: Mgtv
     return null;
   }
 
-  const subtitle = item.updateInfo.trim() || item.subName.trim() || undefined;
+  const subtitle = item.subName.trim() || undefined;
   const posterUrl = normalizeImageUrl(item.imageV || item.imageNew);
   const backdropUrl = normalizeImageUrl(item.imageH);
 
