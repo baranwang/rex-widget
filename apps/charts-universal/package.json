@@ -1,0 +1,44 @@
+{
+  "name": "@rexnow/charts-universal",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/charts-universal.js",
+  "exports": {
+    ".": "./dist/charts-universal.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "NODE_ENV=production rslib build",
+    "dev": "NODE_ENV=development rslib build --watch",
+    "test": "rstest"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@media-ref/client": "^1.0.0",
+    "@rexnow/libs-fetch": "workspace:^",
+    "@rexnow/libs-storage": "workspace:^",
+    "@rexnow/libs-utils": "workspace:^",
+    "es-toolkit": "^1.53.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@rexnow/libs": "^3.2.1",
+    "@rexnow/rslib-plugin": "^3.2.1",
+    "@rslib/core": "^1.0.7",
+    "@rstest/core": "^0.12.6",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baranwang/rex-widget.git",
+    "directory": "apps/charts-universal"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "license": "MIT"
+}
