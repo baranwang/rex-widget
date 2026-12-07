@@ -1,5 +1,11 @@
 # @rexnow/charts-universal
 
+## 0.2.2
+
+### Patch Changes
+
+- 302124a: 新增插件专属图标并配置 jsDelivr `iconurl`。
+
 ## 0.2.1
 
 ### Patch Changes
