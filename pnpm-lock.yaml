@@ -197,6 +197,49 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  apps/charts-universal:
+    dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.17.0
+        version: 2.17.0
+      '@media-ref/client':
+        specifier: ^1.0.0
+        version: 1.0.0
+      '@rexnow/libs-fetch':
+        specifier: workspace:^
+        version: link:../../packages/fetch
+      '@rexnow/libs-storage':
+        specifier: workspace:^
+        version: link:../../packages/storage
+      '@rexnow/libs-utils':
+        specifier: workspace:^
+        version: link:../../packages/utils
+      es-toolkit:
+        specifier: ^1.53.2
+        version: 1.53.2
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@rexnow/libs':
+        specifier: ^3.2.1
+        version: 3.2.1
+      '@rexnow/rslib-plugin':
+        specifier: ^3.2.1
+        version: 3.2.1
+      '@rslib/core':
+        specifier: ^1.0.7
+        version: 1.0.7(core-js@3.47.0)(typescript@7.0.2)
+      '@rstest/core':
+        specifier: ^0.12.6
+        version: 0.12.6(core-js@3.47.0)
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   apps/danmu-universal:
     dependencies:
       '@bufbuild/protobuf':

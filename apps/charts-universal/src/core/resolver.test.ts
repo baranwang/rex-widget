@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, rs, test } from "@rstest/core";
+import "../index";
+import { initializeFetchAdapter } from "../libs/fetch";
+import { loadStoredFallbackDetail, resolveChartItems } from "./resolver";
+import { buildTitleQueries } from "./tmdb";
+import type { RawChartItem } from "./types";
+
+const realAdapter = { get: Widget.http.get.bind(Widget.http), post: Widget.http.post.bind(Widget.http) };
+
+const mockPost = () => {
+  const post = rs.fn();
+  initializeFetchAdapter({ ...realAdapter, post });
+  return post;
+};
+
+const batchMediaRefResponse = (
+  entries: Array<
+    | { nativeId: string; type: "tv" | "movie"; tmdbId: string; platform?: string }
+    | { nativeId: string; notFound: true; platform?: string }
+  >,
+) => ({
+  data: {
+    results: entries.map((entry) => {
+      const platform = entry.platform ?? "PLATFORM_TENCENT";
+      const ref = { platform: { platform, nativeId: entry.nativeId } };
+      if ("notFound" in entry) {
+        return { ref, error: { code: "NOT_FOUND", message: "not found" } };
+      }
+      const protoType = entry.type === "movie" ? "MEDIA_TYPE_MOVIE" : "MEDIA_TYPE_TV";
+      return {
+        ref,
+        success: {
+          items: [
+            {
+              document: {
+                media: {
+                  id: `m-${entry.nativeId}`,
+                  type: protoType,
+                  baseline: "tmdb",
+                  snapshot: { title: "测试", type: protoType },
+                },
+                externalIds: [{ namespace: "tmdb", nativeId: entry.tmdbId }],
+                variants: [],
+                associations: [],
+              },
+            },
+          ],
+        },
+      };
+    }),
+  },
+  statusCode: 200,
+  headers: {},
+});
+
+beforeEach(() => {
+  Widget.storage.clear();
+});
+
+afterEach(() => {
+  rs.restoreAllMocks();
+  initializeFetchAdapter(realAdapter);
+});
+
+describe("buildTitleQueries", () => {
+  test("清理平台角标与季数后缀，生成由精确到宽泛的查询词", () => {
+    expect(buildTitleQueries("地球脉动 第3季[普通话版]").map((v) => v.query)).toEqual(["地球脉动 第3季", "地球脉动"]);
+    expect(buildTitleQueries("现在就出发 第4季").map((v) => v.query)).toEqual(["现在就出发 第4季", "现在就出发"]);
+    expect(buildTitleQueries("奔跑吧·大湾区篇").map((v) => v.query)).toEqual(["奔跑吧·大湾区篇", "奔跑吧"]);
+    expect(buildTitleQueries("爱情公寓3").map((v) => v.query)).toEqual(["爱情公寓3", "爱情公寓"]);
+    expect(buildTitleQueries("斗破苍穹年番").map((v) => v.query)).toEqual(["斗破苍穹年番", "斗破苍穹"]);
+  });
+});
+
+describe("resolveChartItems", () => {
+  const sampleItems: RawChartItem[] = [
+    {
+      platform: "tencent",
+      nativeId: "cid_tv_1",
+      title: "此刻的生活",
+      subtitle: "都市生活",
+      mediaType: "tv",
+      rank: 1,
+      backdropUrl: "https://example.com/1.jpg",
+    },
+    {
+      platform: "tencent",
+      nativeId: "cid_tv_2",
+      title: "现在就出发 第4季",
+      subtitle: "出发团旅居",
+      mediaType: "tv",
+      rank: 2,
+      releaseDate: "2026-10-10",
+      backdropUrl: "https://example.com/2.jpg",
+    },
+    {
+      platform: "tencent",
+      nativeId: "cid_short_3",
+      title: "冷门独播微短剧",
+      subtitle: "无 TMDB 条目",
+      mediaType: "tv",
+      rank: 3,
+      posterUrl: "https://example.com/3-vt.jpg",
+      backdropUrl: "https://example.com/3-hz.jpg",
+    },
+  ];
+
+  test("优先 MediaRef 批量反查，未命中回退 TMDB 搜索，开启跳过时过滤未匹配条目", async () => {
+    const post = mockPost().mockResolvedValueOnce(
+      batchMediaRefResponse([
+        { nativeId: "cid_tv_1", type: "tv", tmdbId: "10001" },
+        { nativeId: "cid_tv_2", notFound: true },
+        { nativeId: "cid_short_3", notFound: true },
+      ]) as never,
+    );
+
+    const tmdbGet = rs
+      .spyOn(Widget.tmdb, "get")
+      .mockImplementation(async (api: string, options?: { params?: Record<string, unknown> }) => {
+        if (api === "tv/10001") {
+          return {
+            id: 10001,
+            name: "此刻的生活",
+            poster_path: "/p1.jpg",
+            backdrop_path: "/b1.jpg",
+            first_air_date: "2026-11-01",
+            vote_average: 8.2,
+            overview: "都市女性群像",
+            genres: [{ id: 18, name: "剧情" }],
+          };
+        }
+        if (api === "search/tv" && options?.params?.query === "现在就出发") {
+          return {
+            results: [
+              {
+                id: 20002,
+                name: "现在就出发",
+                original_language: "zh",
+                origin_country: ["CN"],
+                poster_path: "/p2.jpg",
+                backdrop_path: "/b2.jpg",
+                first_air_date: "2023-08-13",
+                vote_average: 7.9,
+                overview: "户外真人秀",
+              },
+            ],
+          };
+        }
+        return { results: [] };
+      });
+
+    const items = await resolveChartItems(sampleItems, {
+      language: "zh-CN",
+      skipUnmatched: true,
+      mediaRefApiKey: "test-key",
+    });
+
+    expect(post).toHaveBeenCalledOnce();
+    const [url, body, options] = post.mock.calls[0] as unknown as [
+      string,
+      { refs: unknown[]; namespaceGroup: string },
+      { headers: Record<string, string> },
+    ];
+    expect(url).toBe("https://api.mediaref.org/mediaref.v1.MediaService/BatchGetMedia");
+    expect(body.namespaceGroup).toBe("NAMESPACE_GROUP_CATALOG");
+    expect(body.refs).toHaveLength(3);
+    expect(options.headers["X-API-Key"]).toBe("test-key");
+
+    expect(items).toEqual([
+      {
+        id: 10001,
+        type: "tmdb",
+        mediaType: "tv",
+        title: "此刻的生活",
+        subtitle: "都市生活",
+        posterPath: "/p1.jpg",
+        backdropPath: "/b1.jpg",
+        releaseDate: "2026-11-01",
+        rating: 8.2,
+        description: "都市女性群像",
+        genreTitle: "剧情",
+      },
+      {
+        id: 20002,
+        type: "tmdb",
+        mediaType: "tv",
+        title: "现在就出发",
+        subtitle: "出发团旅居",
+        posterPath: "/p2.jpg",
+        backdropPath: "/b2.jpg",
+        releaseDate: "2023-08-13",
+        rating: 7.9,
+        description: "户外真人秀",
+      },
+    ]);
+    expect(tmdbGet).toHaveBeenCalledWith("tv/10001", { params: { language: "zh-CN" } });
+  });
+
+  test("关闭跳过开关时，未匹配条目保留为 url 卡片并支持 loadDetail", async () => {
+    mockPost().mockRejectedValueOnce(new Error("HTTP 503"));
+    rs.spyOn(Widget.tmdb, "get").mockResolvedValue({ results: [] });
+
+    const items = await resolveChartItems([sampleItems[2]], {
+      language: "zh-CN",
+      skipUnmatched: false,
+      mediaRefApiKey: "test-key",
+    });
+
+    expect(items).toEqual([
+      {
+        id: "tencent:cid_short_3",
+        type: "url",
+        link: "tencent:cid_short_3",
+        mediaType: "tv",
+        title: "冷门独播微短剧",
+        subtitle: "无 TMDB 条目",
+        posterPath: "https://example.com/3-vt.jpg",
+        backdropPath: "https://example.com/3-hz.jpg",
+        coverUrl: "https://example.com/3-vt.jpg",
+      },
+    ]);
+
+    const detail = await loadStoredFallbackDetail("tencent:cid_short_3");
+    expect(detail?.title).toBe("冷门独播微短剧");
+  });
+
+  test("同页多季条目映射到同一 TMDB ID 时按顺序去重", async () => {
+    mockPost().mockResolvedValueOnce(
+      batchMediaRefResponse([
+        { nativeId: "s4", type: "tv", tmdbId: "20002" },
+        { nativeId: "s3", type: "tv", tmdbId: "20002" },
+      ]) as never,
+    );
+    rs.spyOn(Widget.tmdb, "get").mockResolvedValue({
+      id: 20002,
+      name: "现在就出发",
+      poster_path: "/p2.jpg",
+    });
+
+    const items = await resolveChartItems(
+      [
+        { platform: "tencent", nativeId: "s4", title: "现在就出发 第4季", subtitle: "第4季", mediaType: "tv" },
+        { platform: "tencent", nativeId: "s3", title: "现在就出发 第3季", subtitle: "第3季", mediaType: "tv" },
+      ],
+      { language: "zh-CN", skipUnmatched: true, mediaRefApiKey: "k" },
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0].subtitle).toBe("第4季");
+  });
+
+  test("MediaRef 命中与未命中都会缓存，避免重复请求", async () => {
+    const post = mockPost().mockResolvedValue(
+      batchMediaRefResponse([{ nativeId: "cid_cached", type: "movie", tmdbId: "550" }]) as never,
+    );
+    rs.spyOn(Widget.tmdb, "get").mockResolvedValue({
+      id: 550,
+      title: "搏击俱乐部",
+      poster_path: "/fight.jpg",
+    });
+
+    const input: RawChartItem[] = [
+      { platform: "tencent", nativeId: "cid_cached", title: "搏击俱乐部", mediaType: "movie" },
+    ];
+    const cfg = { language: "zh-CN", skipUnmatched: true, mediaRefApiKey: "k" };
+
+    await resolveChartItems(input, cfg);
+    const second = await resolveChartItems(input, cfg);
+
+    expect(post).toHaveBeenCalledOnce();
+    expect(second[0].id).toBe(550);
+  });
+
+  test("loadDetail 遇到非法 link 抛出可读错误", async () => {
+    await expect(loadDetail("invalid-link")).rejects.toThrow("无法识别的详情链接");
+  });
+});
