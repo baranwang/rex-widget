@@ -65,6 +65,7 @@ const makePage1TvResponse = () => ({
                           level: 3,
                           data: {
                             title: "疾风劲草",
+                            desc: "特工沈放诈死隐匿多年，重返谍局反手制敌。",
                             img: "http://liangcang-material.alicdn.com/prod/upload/poster1.webp.jpg",
                             hImg: "//liangcang-material.alicdn.com/prod/upload/backdrop1.webp.jpg",
                             tags: [
@@ -271,7 +272,8 @@ describe("Youku charts", () => {
         platform: "youku",
         nativeId: "dcaa495078654e40b194",
         title: "疾风劲草",
-        subtitle: "限免03-04集",
+        subtitle: "特工沈放诈死隐匿多年，重返谍局反手制敌。",
+        description: "特工沈放诈死隐匿多年，重返谍局反手制敌。",
         mediaType: "tv",
         rank: 1,
         posterUrl: "https://liangcang-material.alicdn.com/prod/upload/poster1.webp.jpg",
@@ -282,7 +284,7 @@ describe("Youku charts", () => {
         platform: "youku",
         nativeId: "aedc393daa324207acea",
         title: "谷雨",
-        subtitle: "30集全",
+        subtitle: "悬疑 / 罪案",
         mediaType: "tv",
         rank: 2,
         posterUrl: "https://liangcang-material.alicdn.com/prod/upload/poster2.webp.jpg",

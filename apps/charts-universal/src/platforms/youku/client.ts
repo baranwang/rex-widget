@@ -233,14 +233,15 @@ function itemNodeToRawItem(
   const title = data.title.trim();
   if (!nativeId || !title) return null;
 
-  const { updateStatus, genreTitle, badge } = parseYoukuTags(data.tags);
+  const { updateStatus, genreTitle } = parseYoukuTags(data.tags);
 
   let mediaType = channel.mediaType;
   if (!mediaType && updateStatus && /[集期话]/.test(updateStatus)) {
     mediaType = "tv";
   }
 
-  const subtitle = data.subtitle.trim() || updateStatus || data.summary.trim() || badge || undefined;
+  const description = data.desc.trim() || undefined;
+  const subtitle = data.subtitle.trim() || description || genreTitle || undefined;
   const posterUrl = normalizeImageUrl(data.img);
   const backdropUrl = normalizeImageUrl(data.hImg);
 
@@ -249,6 +250,7 @@ function itemNodeToRawItem(
     nativeId,
     title,
     ...(subtitle ? { subtitle } : {}),
+    ...(description ? { description } : {}),
     ...(mediaType ? { mediaType } : {}),
     ...(channel.allowMovieFallback ? { allowMovieFallback: true } : {}),
     rank,

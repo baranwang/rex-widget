@@ -12,6 +12,7 @@ const youkuTagSchema = z.looseObject({
 const youkuBillboardItemDataSchema = z.looseObject({
   title: z.string().optional().default(""),
   subtitle: z.string().optional().default(""),
+  desc: z.string().optional().default(""),
   summary: z.string().optional().default(""),
   img: z.string().optional().default(""),
   hImg: z.string().optional().default(""),
