@@ -102,6 +102,7 @@ WidgetMetadata = {
   author: "Baran",
   version: widgetVersion,
   site: "https://github.com/baranwang/rex-widget/tree/main/apps/charts-universal",
+  iconurl: "https://fastly.jsdelivr.net/gh/baranwang/rex-widget@main/apps/charts-universal/assets/icon.png",
   requiredVersion: "0.0.6",
   i18n,
   globalParams: [
