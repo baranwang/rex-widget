@@ -1,6 +1,6 @@
 import type { GlobalConfig } from "../libs/config";
 import { storage, TTL_2_HOURS } from "../libs/storage";
-import { batchLookupMediaRefTmdb } from "./mediaref";
+import { batchLookupMediaRefTmdb, type MediaRefChartLead, reportChartMediaRefLeads } from "./mediaref";
 import { fetchTmdbDetail, searchTmdbByItem } from "./tmdb";
 import type { RawChartItem, TmdbMediaMeta } from "./types";
 
@@ -76,14 +76,15 @@ export async function loadStoredFallbackDetail(link: string): Promise<VideoItem 
 /**
  * 将任意平台的原始榜单条目批量转换为 Rex VideoItem 列表：
  * 1. MediaRef BatchGetMedia 按平台 ID 精确反查 TMDB ID，并用 TMDB 补齐海报/简介/评分；
- * 2. 未命中条目回退到 TMDB 标题搜索；
+ * 2. 未命中条目回退到 TMDB 标题搜索，并将高置信唯一命中的映射线索上报给 MediaRef；
  * 3. 仍未匹配到的条目按全局配置 skipUnmatched 决定过滤或以平台卡片保留。
  */
 export async function resolveChartItems(rawItems: readonly RawChartItem[], config: GlobalConfig): Promise<VideoItem[]> {
   const validItems = rawItems.filter((item) => item.nativeId.trim() && item.title.trim());
   if (!validItems.length) return [];
 
-  const mediaRefMap = await batchLookupMediaRefTmdb(validItems, config.mediaRefApiKey);
+  const { resolved: mediaRefMap, missedKeys } = await batchLookupMediaRefTmdb(validItems, config.mediaRefApiKey);
+  const pendingLeads: MediaRefChartLead[] = [];
 
   const resolved = await mapWithConcurrency(validItems, MAX_CONCURRENCY, async (item): Promise<VideoItem | null> => {
     const key = `${item.platform}:${item.nativeId}`;
@@ -95,7 +96,16 @@ export async function resolveChartItems(rawItems: readonly RawChartItem[], confi
 
     const searched = await searchTmdbByItem(item, config.language);
     if (searched) {
-      return toTmdbVideoItem(item, searched);
+      if (config.mediaRefApiKey && missedKeys.has(key) && searched.highConfidence) {
+        pendingLeads.push({
+          platform: item.platform,
+          nativeId: item.nativeId,
+          mediaType: searched.meta.mediaType,
+          tmdbId: searched.meta.id,
+          season: searched.inferredSeason,
+        });
+      }
+      return toTmdbVideoItem(item, searched.meta);
     }
 
     if (config.skipUnmatched) {
@@ -104,6 +114,11 @@ export async function resolveChartItems(rawItems: readonly RawChartItem[], confi
 
     return toFallbackVideoItem(item);
   });
+
+  if (pendingLeads.length && config.mediaRefApiKey) {
+    // Rex 不保证返回后还会跑完异步请求，所以返回前等待上报完成（单个请求带 3 秒超时且本地去重缓存）。
+    await reportChartMediaRefLeads(pendingLeads, config.mediaRefApiKey);
+  }
 
   // 同页多季条目（如“现在就出发 第4季”与“第3季”）可能映射到同一个 TMDB ID，按榜单顺序去重。
   const seenIds = new Set<string>();

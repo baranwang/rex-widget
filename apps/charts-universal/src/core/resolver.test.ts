@@ -5,6 +5,10 @@ import { loadStoredFallbackDetail, resolveChartItems } from "./resolver";
 import { buildTitleQueries } from "./tmdb";
 import type { RawChartItem } from "./types";
 
+const CREATE_CR_URL = "https://api.mediaref.org/mediaref.v1.ChangeRequestService/CreateChangeRequest";
+const BATCH_GET_URL = "https://api.mediaref.org/mediaref.v1.MediaService/BatchGetMedia";
+const okCr = { data: { changeRequest: { id: "cr-1" } }, statusCode: 200, headers: {} };
+
 const realAdapter = { get: Widget.http.get.bind(Widget.http), post: Widget.http.post.bind(Widget.http) };
 
 const mockPost = () => {
@@ -12,6 +16,9 @@ const mockPost = () => {
   initializeFetchAdapter({ ...realAdapter, post });
   return post;
 };
+
+const leadBodies = (post: ReturnType<typeof mockPost>) =>
+  post.mock.calls.filter(([url]) => url === CREATE_CR_URL).map(([, body]) => body);
 
 const batchMediaRefResponse = (
   entries: Array<
@@ -63,12 +70,27 @@ afterEach(() => {
 });
 
 describe("buildTitleQueries", () => {
-  test("清理平台角标与季数后缀，生成由精确到宽泛的查询词", () => {
-    expect(buildTitleQueries("地球脉动 第3季[普通话版]").map((v) => v.query)).toEqual(["地球脉动 第3季", "地球脉动"]);
-    expect(buildTitleQueries("现在就出发 第4季").map((v) => v.query)).toEqual(["现在就出发 第4季", "现在就出发"]);
-    expect(buildTitleQueries("奔跑吧·大湾区篇").map((v) => v.query)).toEqual(["奔跑吧·大湾区篇", "奔跑吧"]);
-    expect(buildTitleQueries("爱情公寓3").map((v) => v.query)).toEqual(["爱情公寓3", "爱情公寓"]);
-    expect(buildTitleQueries("斗破苍穹年番").map((v) => v.query)).toEqual(["斗破苍穹年番", "斗破苍穹"]);
+  test("清理平台角标与季数后缀，生成由精确到宽泛的查询词并推断季号", () => {
+    expect(buildTitleQueries("地球脉动 第3季[普通话版]").map((v) => [v.query, v.inferredSeason])).toEqual([
+      ["地球脉动 第3季", 3],
+      ["地球脉动", 3],
+    ]);
+    expect(buildTitleQueries("现在就出发 第4季").map((v) => [v.query, v.inferredSeason])).toEqual([
+      ["现在就出发 第4季", 4],
+      ["现在就出发", 4],
+    ]);
+    expect(buildTitleQueries("奔跑吧·大湾区篇").map((v) => [v.query, v.inferredSeason])).toEqual([
+      ["奔跑吧·大湾区篇", null],
+      ["奔跑吧", null],
+    ]);
+    expect(buildTitleQueries("爱情公寓3").map((v) => [v.query, v.inferredSeason])).toEqual([
+      ["爱情公寓3", 1],
+      ["爱情公寓", 3],
+    ]);
+    expect(buildTitleQueries("斗破苍穹年番").map((v) => [v.query, v.inferredSeason])).toEqual([
+      ["斗破苍穹年番", null],
+      ["斗破苍穹", null],
+    ]);
   });
 });
 
@@ -105,14 +127,16 @@ describe("resolveChartItems", () => {
     },
   ];
 
-  test("优先 MediaRef 批量反查，未命中回退 TMDB 搜索，开启跳过时过滤未匹配条目", async () => {
-    const post = mockPost().mockResolvedValueOnce(
-      batchMediaRefResponse([
-        { nativeId: "cid_tv_1", type: "tv", tmdbId: "10001" },
-        { nativeId: "cid_tv_2", notFound: true },
-        { nativeId: "cid_short_3", notFound: true },
-      ]) as never,
-    );
+  test("优先 MediaRef 批量反查，未命中回退 TMDB 搜索并上报高置信线索，开启跳过时过滤未匹配条目", async () => {
+    const post = mockPost()
+      .mockResolvedValueOnce(
+        batchMediaRefResponse([
+          { nativeId: "cid_tv_1", type: "tv", tmdbId: "10001" },
+          { nativeId: "cid_tv_2", notFound: true },
+          { nativeId: "cid_short_3", notFound: true },
+        ]) as never,
+      )
+      .mockResolvedValue(okCr as never);
 
     const tmdbGet = rs
       .spyOn(Widget.tmdb, "get")
@@ -155,16 +179,28 @@ describe("resolveChartItems", () => {
       mediaRefApiKey: "test-key",
     });
 
-    expect(post).toHaveBeenCalledOnce();
-    const [url, body, options] = post.mock.calls[0] as unknown as [
+    const batchCalls = post.mock.calls.filter(([url]) => url === BATCH_GET_URL);
+    expect(batchCalls).toHaveLength(1);
+    const [, body, options] = batchCalls[0] as unknown as [
       string,
       { refs: unknown[]; namespaceGroup: string },
       { headers: Record<string, string> },
     ];
-    expect(url).toBe("https://api.mediaref.org/mediaref.v1.MediaService/BatchGetMedia");
     expect(body.namespaceGroup).toBe("NAMESPACE_GROUP_CATALOG");
     expect(body.refs).toHaveLength(3);
     expect(options.headers["X-API-Key"]).toBe("test-key");
+
+    // 未命中 MediaRef 但 TMDB 唯一命中的《现在就出发 第4季》会自动上报第 4 季线索
+    expect(leadBodies(post)).toEqual([
+      {
+        target: { tmdb: { type: "MEDIA_TYPE_TV", id: 20002 } },
+        namespace: "tencent",
+        nativeId: "cid_tv_2",
+        variantDescription: "原声",
+        setDefaultVariant: true,
+        segments: [{ wholeSeason: { season: 4, baseline: "tmdb" } }],
+      },
+    ]);
 
     expect(items).toEqual([
       {
@@ -194,6 +230,78 @@ describe("resolveChartItems", () => {
       },
     ]);
     expect(tmdbGet).toHaveBeenCalledWith("tv/10001", { params: { language: "zh-CN" } });
+  });
+
+  test("电影线索不带 segments，年番/特别篇等季数不明确条目及同名歧义条目不上报", async () => {
+    const post = mockPost()
+      .mockResolvedValueOnce(
+        batchMediaRefResponse([
+          { nativeId: "iqiyi_mov_1", notFound: true, platform: "PLATFORM_IQIYI" },
+          { nativeId: "tencent_nf_1", notFound: true, platform: "PLATFORM_TENCENT" },
+          { nativeId: "tencent_amb_1", notFound: true, platform: "PLATFORM_TENCENT" },
+        ]) as never,
+      )
+      .mockResolvedValue(okCr as never);
+
+    rs.spyOn(Widget.tmdb, "get").mockImplementation(
+      async (api: string, options?: { params?: Record<string, unknown> }) => {
+        if (api === "search/movie" && options?.params?.query === "猎虎贰") {
+          return { results: [{ id: 88001, title: "猎虎贰", release_date: "2026-08-11", poster_path: "/m1.jpg" }] };
+        }
+        if (api === "search/tv" && options?.params?.query === "斗破苍穹") {
+          return { results: [{ id: 88002, name: "斗破苍穹", first_air_date: "2017-01-07", poster_path: "/a1.jpg" }] };
+        }
+        if (api === "search/tv" && options?.params?.query === "重名剧") {
+          return {
+            results: [
+              { id: 88003, name: "重名剧", first_air_date: "2020-01-01", poster_path: "/x1.jpg" },
+              { id: 88004, name: "重名剧", first_air_date: "2024-01-01", poster_path: "/x2.jpg" },
+            ],
+          };
+        }
+        return { results: [] };
+      },
+    );
+
+    await resolveChartItems(
+      [
+        { platform: "iqiyi", nativeId: "iqiyi_mov_1", title: "猎虎贰", mediaType: "movie", releaseDate: "2026" },
+        { platform: "tencent", nativeId: "tencent_nf_1", title: "斗破苍穹年番", mediaType: "tv" },
+        { platform: "tencent", nativeId: "tencent_amb_1", title: "重名剧", mediaType: "tv" },
+      ],
+      { language: "zh-CN", skipUnmatched: true, mediaRefApiKey: "k" },
+    );
+
+    expect(leadBodies(post)).toEqual([
+      {
+        target: { tmdb: { type: "MEDIA_TYPE_MOVIE", id: 88001 } },
+        namespace: "iqiyi",
+        nativeId: "iqiyi_mov_1",
+        variantDescription: "原声",
+        setDefaultVariant: true,
+        segments: [],
+      },
+    ]);
+  });
+
+  test("同一条线索已上报后会走本地缓存去重，不再重复发 CreateChangeRequest", async () => {
+    const post = mockPost()
+      .mockResolvedValueOnce(batchMediaRefResponse([{ nativeId: "mov_dedupe", notFound: true }]) as never)
+      .mockResolvedValue(okCr as never);
+
+    rs.spyOn(Widget.tmdb, "get").mockResolvedValue({
+      results: [{ id: 99001, title: "哪吒之魔童闹海", release_date: "2025-01-29", poster_path: "/nz.jpg" }],
+    });
+
+    const input: RawChartItem[] = [
+      { platform: "tencent", nativeId: "mov_dedupe", title: "哪吒之魔童闹海", mediaType: "movie", releaseDate: "2025" },
+    ];
+    const cfg = { language: "zh-CN", skipUnmatched: true, mediaRefApiKey: "k" };
+
+    await resolveChartItems(input, cfg);
+    await resolveChartItems(input, cfg);
+
+    expect(leadBodies(post)).toHaveLength(1);
   });
 
   test("关闭跳过开关时，未匹配条目保留为 url 卡片并支持 loadDetail", async () => {
