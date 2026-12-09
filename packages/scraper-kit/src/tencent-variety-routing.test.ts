@@ -277,6 +277,23 @@ describe("Tencent variety full list", () => {
     ]);
   });
 
+  test("秋季章节跨年播到次年初时，按次年的播出日期也能找到", async () => {
+    const requests: string[] = [];
+    mockMao(requests);
+
+    const episodes = await new TencentScraper().getEpisodes("cid=mzc00200xkb43kw", 109, {
+      episodeName: "第109期",
+      airDate: "2025-01-06",
+    });
+
+    expect(episodes).toEqual([
+      expect.objectContaining({
+        episodeId: "cid=mzc00200xkb43kw&vid=g4100next01",
+        episodeTitle: "[2024秋] 第109期：E人的爱",
+      }),
+    ]);
+  });
+
   test("没有播出日期时读全部章节，旧章节的同号期不会被当成唯一结果", async () => {
     const requests: string[] = [];
     mockMao(requests);

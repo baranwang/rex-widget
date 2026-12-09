@@ -318,7 +318,7 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
   private async getVarietyEpisodes(cid: string, context?: EpisodeMatchContext): Promise<ProviderEpisodeInfo[]> {
     let budget = MAX_VARIETY_PAGES;
     const fetchPage = (pageContext: string, size: string) =>
-      this.requestPage(cid, listPageParams(pageContext, size), `tencent:episodes:${cid}:${size}:${pageContext}`);
+      this.requestPage(cid, listPageParams(pageContext, size), `tencent:episodes:v2:${cid}:${size}:${pageContext}`);
     type Page = NonNullable<Awaited<ReturnType<typeof fetchPage>>>;
     const readList = async (page: Page, label?: string) => {
       const items = [...page.items];
@@ -342,9 +342,10 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
     if (!chapters.length) return readList(first);
 
     const year = Number(context?.airDate?.match(/^(\d{4})/)?.[1]);
-    // 「2021冬」从 2021 年底播到次年初，所以也算上一年的冬季章节。
+    // 上一年的最后一个章节（「2024秋」「2021冬」）常常播到次年初，也算进来。
+    const lastOfPreviousYear = chapters.filter((chapter) => chapter.title.includes(String(year - 1))).at(-1);
     const sameYear = year
-      ? chapters.filter((chapter) => chapter.title.includes(String(year)) || chapter.title.includes(`${year - 1}冬`))
+      ? chapters.filter((chapter) => chapter.title.includes(String(year)) || chapter === lastOfPreviousYear)
       : [];
     const episodes: ProviderEpisodeInfo[] = [];
     // 读不完时先读新的章节，用户要找的多半是近期的。
@@ -394,7 +395,8 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
           tab_type: "1",
         }),
       },
-      `tencent:episodes:${cid}:${page}`,
+      // 缓存里存的结构变过（以前是分集数组），换个命名空间，免得读到旧缓存。
+      `tencent:episodes:v2:${cid}:${page}`,
     );
     return result ? this.toEpisodes(cid, result.items, false, context) : [];
   }
