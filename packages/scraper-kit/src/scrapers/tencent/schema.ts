@@ -75,6 +75,7 @@ const tencentCommentItemSchema = z
   .object({
     id: z.string(),
     content: z.string(),
+    up_count: z.unknown().optional(),
     time_offset: z.coerce.number().transform((v) => v / 1000),
     content_style: z
       .string()
@@ -120,6 +121,7 @@ const tencentCommentItemSchema = z
         mode: v.content_style?.mode,
         color: v.content_style?.color,
         content: v.content,
+        likeCount: v.up_count,
       }).data ?? null
     );
   });

@@ -9,6 +9,7 @@ import { z } from "./libs/zod";
 import { DoubanMatcher } from "./matchers/douban";
 import { getMediaRefEpisodeParams, pickLeadSource, reportMediaRefLeads } from "./matchers/mediaref";
 import { type GetEpisodeParam, scraper } from "./scrapers";
+import { globalParamsConfigSchema } from "./scrapers/config";
 
 if (import.meta.rstest) {
   Object.defineProperty(globalThis, "WidgetMetadata", {
@@ -141,6 +142,31 @@ WidgetMetadata = {
         {
           title: "关闭",
           value: "false",
+        },
+      ],
+    },
+    {
+      title: "显示点赞数",
+      name: "global.content.minLikeCount",
+      description: "在高赞弹幕后面显示点赞数，如「内容 ♡274」；档位越高标出的越少（人人视频没有点赞数）",
+      value: "0",
+      type: "enumeration",
+      enumOptions: [
+        {
+          title: "关闭",
+          value: "0",
+        },
+        {
+          title: "10 赞以上（较多）",
+          value: "10",
+        },
+        {
+          title: "50 赞以上",
+          value: "50",
+        },
+        {
+          title: "100 赞以上（较少）",
+          value: "100",
         },
       ],
     },
@@ -515,6 +541,26 @@ if (import.meta.rstest) {
         { title: "关闭", value: "false" },
       ],
     });
+    expect(option?.belongTo).toBeUndefined();
+  });
+
+  test("注册显示点赞数档位，默认关闭", () => {
+    const option = WidgetMetadata.globalParams?.find((param) => param.name === "global.content.minLikeCount");
+
+    expect(option).toMatchObject({
+      title: "显示点赞数",
+      name: "global.content.minLikeCount",
+      value: "0",
+      type: "enumeration",
+    });
+    expect(option?.enumOptions?.map((item) => item.value)).toEqual(["0", "10", "50", "100"]);
+    expect(option?.enumOptions?.[0]?.title).toBe("关闭");
+    // 每个档位都要能被配置解析成同样的数字，不然选了会被当成关闭。
+    for (const { value } of option?.enumOptions ?? []) {
+      expect(globalParamsConfigSchema.parse({ "global.content.minLikeCount": value }).global.content.minLikeCount).toBe(
+        Number(value),
+      );
+    }
     expect(option?.belongTo).toBeUndefined();
   });
 }

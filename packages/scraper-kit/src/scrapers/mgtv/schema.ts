@@ -141,6 +141,7 @@ export const mgtvCommentResponseSchema = z
                     ids: z.string(),
                     content: z.string(),
                     time: z.number().transform((v) => v / 1000),
+                    v2_up_count: z.unknown().optional(),
                     v2_color: z
                       .object({
                         color_left: commentColorSchema,
@@ -189,6 +190,7 @@ export const mgtvCommentResponseSchema = z
                   mode: v.v2_position,
                   color: v.v2_color,
                   content: v.content,
+                  likeCount: v.v2_up_count,
                 }).data ?? null
               );
             }),
