@@ -1,5 +1,5 @@
 import { expect, test } from "@rstest/core";
-import { formatLikeCount, MIN_LIKE_COUNT_TO_SHOW, Scraper } from ".";
+import { formatLikeCount, Scraper } from ".";
 import type { ProviderCommentItem } from "./base";
 
 // 与 comment-color.test.ts 一样走公开的取弹幕路径，结束后恢复 provider 方法。
@@ -40,58 +40,72 @@ const item = (id: string, content: string, likeCount?: number, timestamp = 1): P
 
 const comments = [
   item("a", "终于上映啦！腾哥影帝实至名归！", 274),
-  item("b", "刚好够", MIN_LIKE_COUNT_TO_SHOW),
-  item("c", "差一个", MIN_LIKE_COUNT_TO_SHOW - 1),
-  item("d", "没有点赞字段"),
-  item("e", "上万", 12345),
+  item("b", "刚好 50", 50),
+  item("c", "49 赞", 49),
+  item("d", "10 赞", 10),
+  item("e", "9 赞", 9),
+  item("f", "没有点赞字段"),
+  item("g", "上万", 12345),
 ];
 
+const setMinLikeCount = (scraper: Scraper, value?: string, aggregation = "true") =>
+  scraper.setGlobalParams({
+    ...(value === undefined ? {} : { "global.content.minLikeCount": value }),
+    "global.content.aggregation": aggregation,
+  } as BaranwangDanmuUniversal.GlobalParams);
+
 test("formatLikeCount", () => {
-  expect(formatLikeCount(274)).toBe("👍274");
-  expect(formatLikeCount(9999)).toBe("👍9999");
-  expect(formatLikeCount(10000)).toBe("👍1万");
-  expect(formatLikeCount(12345)).toBe("👍1.2万");
+  expect(formatLikeCount(274)).toBe("♡274");
+  expect(formatLikeCount(9999)).toBe("♡9999");
+  expect(formatLikeCount(10000)).toBe("♡1万");
+  expect(formatLikeCount(12345)).toBe("♡1.2万");
 });
 
-test("showLikeCount is off by default", async () => {
+test("like count is hidden by default and when off", async () => {
   await withComments({ tencent: comments }, async (scraper) => {
-    for (const params of [{}, { "global.content.showLikeCount": "false" }]) {
-      scraper.setGlobalParams(params as BaranwangDanmuUniversal.GlobalParams);
+    for (const value of [undefined, "0"]) {
+      setMinLikeCount(scraper, value);
       const result = await scraper.getDanmuWithSegmentTimeByVideoId("tencent:test", 0);
       expect(result.map((r) => r.m)).toEqual(comments.map((c) => c.content));
     }
   });
 });
 
-test("showLikeCount appends likes at or above the threshold", async () => {
-  await withComments({ tencent: comments }, async (scraper) => {
-    scraper.setGlobalParams({ "global.content.showLikeCount": "true" } as BaranwangDanmuUniversal.GlobalParams);
-    const result = await scraper.getDanmuWithSegmentTimeByVideoId("tencent:test", 0);
-    expect(result.map((r) => r.m)).toEqual([
-      "终于上映啦！腾哥影帝实至名归！ 👍274",
-      `刚好够 👍${MIN_LIKE_COUNT_TO_SHOW}`,
-      "差一个",
+test.each([
+  [
+    "10",
+    [
+      "终于上映啦！腾哥影帝实至名归！ ♡274",
+      "刚好 50 ♡50",
+      "49 赞 ♡49",
+      "10 赞 ♡10",
+      "9 赞",
       "没有点赞字段",
-      "上万 👍1.2万",
-    ]);
+      "上万 ♡1.2万",
+    ],
+  ],
+  [
+    "50",
+    ["终于上映啦！腾哥影帝实至名归！ ♡274", "刚好 50 ♡50", "49 赞", "10 赞", "9 赞", "没有点赞字段", "上万 ♡1.2万"],
+  ],
+  ["100", ["终于上映啦！腾哥影帝实至名归！ ♡274", "刚好 50", "49 赞", "10 赞", "9 赞", "没有点赞字段", "上万 ♡1.2万"]],
+])("minLikeCount %s only marks comments at or above it", async (value, expected) => {
+  await withComments({ tencent: comments }, async (scraper) => {
+    setMinLikeCount(scraper, value);
+    const result = await scraper.getDanmuWithSegmentTimeByVideoId("tencent:test", 0);
+    expect(result.map((r) => r.m)).toEqual(expected);
   });
 });
 
 test("aggregation keeps the max like count after the × N suffix", async () => {
   const duplicates = [item("x1", "前来报到", 3, 2), item("x2", "前来报到", 136, 1), item("x3", "前来报到", 50, 3)];
   await withComments({ tencent: duplicates, bilibili: [item("y1", "前来报到", 20, 4)] }, async (scraper) => {
-    scraper.setGlobalParams({
-      "global.content.showLikeCount": "true",
-      "global.content.aggregation": "true",
-    } as BaranwangDanmuUniversal.GlobalParams);
+    setMinLikeCount(scraper, "10", "true");
     const merged = await scraper.getDanmuWithSegmentTimeByVideoId("tencent:test,bilibili:test", 0);
-    expect(merged.map((r) => r.m)).toEqual(["前来报到 × 4 👍136"]);
+    expect(merged.map((r) => r.m)).toEqual(["前来报到 × 4 ♡136"]);
 
-    scraper.setGlobalParams({
-      "global.content.showLikeCount": "true",
-      "global.content.aggregation": "false",
-    } as BaranwangDanmuUniversal.GlobalParams);
+    setMinLikeCount(scraper, "10", "false");
     const separate = await scraper.getDanmuWithSegmentTimeByVideoId("tencent:test,bilibili:test", 0);
-    expect(separate.map((r) => r.m)).toEqual(["前来报到", "前来报到 👍136", "前来报到 👍50", "前来报到 👍20"]);
+    expect(separate.map((r) => r.m)).toEqual(["前来报到", "前来报到 ♡136", "前来报到 ♡50", "前来报到 ♡20"]);
   });
 });

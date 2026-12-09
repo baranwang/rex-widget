@@ -12,17 +12,14 @@ import type {
 import { type GlobalParamsConfig, globalParamsConfigSchema } from "./config";
 
 /**
- * 低于这个数不显示点赞数：实测各平台一个分段里大半弹幕只有个位数的赞，全标上会满屏「👍1」「👍3」；
- * 10 赞及以上在腾讯约占一个 30 秒分段的 5%~10%，接近腾讯播放器自己挑出来标赞的比例。
+ * 跟腾讯播放器一样把点赞数接在弹幕后面。用 ♡（U+2661，没有 emoji 形态）而不是 👍，
+ * 这样跟弹幕同色同字体，不抢正文；上万的缩成「x.x万」免得太长。
  */
-export const MIN_LIKE_COUNT_TO_SHOW = 10;
-
-/** 跟腾讯播放器一样把点赞数接在弹幕后面，上万的缩成「x.x万」免得太长。 */
 export function formatLikeCount(likeCount: number) {
   if (likeCount >= 10000) {
-    return `👍${Number((likeCount / 10000).toFixed(1))}万`;
+    return `♡${Number((likeCount / 10000).toFixed(1))}万`;
   }
-  return `👍${likeCount}`;
+  return `♡${likeCount}`;
 }
 
 export type GetEpisodeParam = {
@@ -142,7 +139,8 @@ export class Scraper {
     const comments: CommentItem[] = [];
     contentMap.forEach(({ item, count, likeCount, provider }) => {
       let content = count > 1 ? `${item.content} × ${count}` : item.content;
-      if (this.globalParams.global.content.showLikeCount && likeCount >= MIN_LIKE_COUNT_TO_SHOW) {
+      const { minLikeCount } = this.globalParams.global.content;
+      if (minLikeCount > 0 && likeCount >= minLikeCount) {
         content = `${content} ${formatLikeCount(likeCount)}`;
       }
       const color = this.globalParams.global.content.preserveDanmakuColor ? item.color : DEFAULT_COLOR_INT;

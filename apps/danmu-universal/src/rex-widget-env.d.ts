@@ -32,10 +32,10 @@ declare namespace BaranwangDanmuUniversal {
     "global.content.preserveDanmakuColor": "true" | "false";
     /**
      * 显示点赞数
-     * @description 在弹幕后面显示点赞数（仅显示 10 赞及以上，人人视频没有点赞数）
-     * @default 'false'
+     * @description 在高赞弹幕后面显示点赞数，如「内容 ♡274」；档位越高标出的越少（人人视频没有点赞数）
+     * @default '0'
      */
-    "global.content.showLikeCount": "true" | "false";
+    "global.content.minLikeCount": "0" | "10" | "50" | "100";
     /**
      * MediaRef API Key
      * @description 留空使用内置 key；填写后改用自己的 key

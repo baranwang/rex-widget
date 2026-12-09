@@ -31,28 +31,31 @@ describe("preserveDanmakuColor config", () => {
   });
 });
 
-describe("showLikeCount config", () => {
+describe("minLikeCount config", () => {
   test.each([
-    [{}, false],
-    [{ "global.content.showLikeCount": "true" }, true],
-    [{ "global.content.showLikeCount": "false" }, false],
-    [{ "global.content.showLikeCount": "invalid" }, false],
-    [{ "global.content.showLikeCount": true }, false],
-    [{ "global.content.showLikeCount": null }, false],
-  ])("parses showLikeCount from %j as %s", (input, expected) => {
-    expect(globalParamsConfigSchema.parse(input).global.content.showLikeCount).toBe(expected);
+    [{}, 0],
+    [{ "global.content.minLikeCount": "0" }, 0],
+    [{ "global.content.minLikeCount": "10" }, 10],
+    [{ "global.content.minLikeCount": "50" }, 50],
+    [{ "global.content.minLikeCount": "100" }, 100],
+    [{ "global.content.minLikeCount": "200" }, 0],
+    [{ "global.content.minLikeCount": 50 }, 0],
+    [{ "global.content.minLikeCount": "true" }, 0],
+    [{ "global.content.minLikeCount": null }, 0],
+  ])("parses minLikeCount from %j as %s", (input, expected) => {
+    expect(globalParamsConfigSchema.parse(input).global.content.minLikeCount).toBe(expected);
   });
 
-  test("showLikeCount keeps sibling content options", () => {
+  test("minLikeCount keeps sibling content options", () => {
     const config = globalParamsConfigSchema.parse({
       "global.content.aggregation": "false",
       "global.content.preserveDanmakuColor": "false",
-      "global.content.showLikeCount": "true",
+      "global.content.minLikeCount": "50",
     });
     expect(config.global.content).toMatchObject({
       aggregation: false,
       preserveDanmakuColor: false,
-      showLikeCount: true,
+      minLikeCount: 50,
     });
   });
 });
