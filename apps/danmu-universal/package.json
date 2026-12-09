@@ -1,6 +1,6 @@
 {
   "name": "@rexnow/danmu-universal",
-  "version": "0.18.3",
+  "version": "0.19.0",
   "type": "module",
   "main": "./dist/danmu-universal.js",
   "exports": {
