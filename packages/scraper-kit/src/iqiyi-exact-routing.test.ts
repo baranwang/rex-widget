@@ -30,3 +30,95 @@ describe("iQiyi exact episode routing", () => {
     });
   });
 });
+
+describe("iQiyi album episode list", () => {
+  // 按 media-ref 录下的拔刺（专辑 6766770279129701）lw 响应裁剪：预告夹在正片中间，集号在 album_order。
+  const ALBUM_ID = 6766770279129701;
+  const feature = (tvId: number, order: number, title: string) => ({
+    qipu_id: tvId,
+    album_order: order,
+    title,
+    short_display_name: title,
+    content_type: 1,
+    mark_type_show: 4,
+  });
+  const preview = (tvId: number, order: number) => ({
+    qipu_id: tvId,
+    album_order: order,
+    title: String(order),
+    short_display_name: String(order),
+    content_type: 3,
+    mark_type_show: 18,
+  });
+  const lwResponse = {
+    status_code: 0,
+    data: {
+      template: {
+        tabs: [
+          {
+            tab_id: "1",
+            tab_title: "选集",
+            blocks: [
+              {
+                bk_id: "selector_bk",
+                bk_type: "album_episodes",
+                data: {
+                  data: [
+                    // 同系列另一季的分组，不能混进来。
+                    {
+                      entity_id: 1111111111111101,
+                      videos: { feature_paged: { "1-1": [feature(9000000000000200, 2, "第一季")] } },
+                    },
+                    {
+                      entity_id: ALBUM_ID,
+                      videos: {
+                        page_keys: ["1-3"],
+                        feature_paged: {
+                          "1-3": [
+                            feature(4831144092273300, 1, "第1集：开场"),
+                            preview(3878171065268900, 2),
+                            feature(8871653467132000, 2, "第2集：转折"),
+                            feature(7276145596075400, 3, "第3集：结局"),
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  test("only keeps the requested album's features, numbered by album_order", async () => {
+    initializeFetchAdapter({
+      async get<T>(url: string) {
+        const data = url.includes("/video/video/baseinfo/4831144092273300")
+          ? { data: { tvId: 4831144092273300, albumId: ALBUM_ID, durationSec: 2700 } }
+          : url.includes("/lw/base_info")
+            ? lwResponse
+            : undefined;
+        if (!data) throw new Error(`Unexpected request: ${url}`);
+        return { data: data as T, statusCode: 200, headers: {} };
+      },
+      async post<_T>() {
+        throw new Error("Unexpected POST request");
+      },
+    });
+
+    const scraper = new IqiyiScraper();
+    const episodes = await scraper.getEpisodes("entityId=4831144092273300");
+    expect(episodes.map((episode) => [episode.episodeNumber, episode.episodeId])).toEqual([
+      [1, "entityId=4831144092273300&episodeId=4831144092273300"],
+      [2, "entityId=8871653467132000&episodeId=8871653467132000"],
+      [3, "entityId=7276145596075400&episodeId=7276145596075400"],
+    ]);
+
+    const [second, ...rest] = await scraper.getEpisodes("entityId=4831144092273300", 2);
+    expect(second.episodeId).toBe("entityId=8871653467132000&episodeId=8871653467132000");
+    expect(rest).toEqual([]);
+  });
+});

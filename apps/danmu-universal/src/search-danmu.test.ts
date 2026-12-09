@@ -183,4 +183,75 @@ describe("searchDanmu episode filtering", () => {
       },
     ]);
   });
+
+  const varietyItem = (vid: string, title: string, episodeNumber: number) => ({
+    provider: "tencent",
+    episodeId: `tencent:cid=variety-show&vid=${vid}`,
+    episodeTitle: title,
+    episodeNumber,
+    variety: true,
+  });
+
+  test("一期都对不上的综艺合集，列成「全部 N 期」让用户手动选", async () => {
+    rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockResolvedValueOnce({
+      doubanIds: ["variety"],
+      videoPlatformInfo: [{ provider: "tencent", idString: "cid=variety-show&vid=some-vid" }],
+    });
+    const searchEpisodes = rs.spyOn(scraper, "getEpisodeParams");
+    const getEpisodes = rs
+      .spyOn(scraper, "getEpisodes")
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([varietyItem("a", "第1期", 1), varietyItem("b", "第2期", 2)]);
+
+    const result = await searchDanmu({
+      title: "某综艺",
+      type: "tv",
+      season: "1",
+      episode: "9",
+      fuzzyMatch: "never",
+    } as SearchDanmuParams);
+
+    expect(getEpisodes).toHaveBeenLastCalledWith({ provider: "tencent", idString: "cid=variety-show", listAll: true });
+    expect(searchEpisodes).not.toHaveBeenCalled();
+    expect(result?.animes).toEqual([
+      { animeId: "all|tencent:cid=variety-show", animeTitle: "[腾讯视频] 没对上这一期，全部 2 期手动选" },
+    ]);
+  });
+
+  test("电视剧对不上时不给全部集", async () => {
+    rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockResolvedValueOnce({
+      doubanIds: ["drama"],
+      videoPlatformInfo: [{ provider: "tencent", idString: "cid=drama-show" }],
+    });
+    rs.spyOn(scraper, "getEpisodes")
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { provider: "tencent", episodeId: "tencent:cid=drama-show&vid=a", episodeTitle: "1", episodeNumber: 1 },
+      ]);
+
+    const result = await searchDanmu({
+      title: "某剧",
+      type: "tv",
+      season: "1",
+      episode: "9",
+      fuzzyMatch: "never",
+    } as SearchDanmuParams);
+
+    expect(result?.animes).toEqual([]);
+  });
+
+  test("getDetail 遇到「全部期」条目时列出整个合集，不按集号筛", async () => {
+    const all = [varietyItem("a", "第1期", 1), varietyItem("b", "第2期", 2)];
+    const getEpisodes = rs.spyOn(scraper, "getEpisodes").mockResolvedValueOnce(all);
+
+    const result = await getDetail({
+      animeId: "all|tencent:cid=variety-show",
+      animeTitle: "",
+      type: "tv",
+      episode: "9",
+    } as unknown as GetDetailParams);
+
+    expect(getEpisodes).toHaveBeenCalledWith({ provider: "tencent", idString: "cid=variety-show", listAll: true });
+    expect(result).toEqual(all);
+  });
 });

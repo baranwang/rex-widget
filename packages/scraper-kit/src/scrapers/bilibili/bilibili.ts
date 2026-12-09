@@ -83,6 +83,7 @@ export class BilibiliScraper extends BaseScraper<typeof bilibiliIdSchema> {
         episodeNumber: isVariety ? (identity.episodeNumber ?? 0) : episodeIndex,
         episodePart: identity.part,
         episodeEdition: identity.edition,
+        ...(isVariety ? { variety: true } : {}),
       });
       episodeIndex += 1;
     }

@@ -12,6 +12,7 @@ import {
   isProviderName,
   parseProviderIdString,
 } from "@rexnow/scraper-kit";
+import SHA1 from "crypto-js/sha1.js";
 import type { MediaType } from "../libs/constants";
 import { Fetch } from "../libs/fetch";
 import { storage, TTL_1_DAY, TTL_2_HOURS, TTL_7_DAYS } from "../libs/storage";
@@ -177,6 +178,19 @@ export const pickLeadSource = ({
   return hits.length === 1 ? hits[0] : undefined;
 };
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * 同一条线索在同一周里固定的 task_id（UUID 格式）。MediaRef 对 task_id 全局去重，
+ * 所以所有用户同一周只会产生一张变更单；按周轮换，被误驳回的下周还能再交一次。
+ */
+export const leadTaskId = (key: string, now = Date.now()): string => {
+  const hex = SHA1(`danmu-universal:${key}:${Math.floor(now / WEEK_MS)}`).toString();
+  // 按 UUID v5 的格式摆版本号和变体位。
+  const variant = ((Number.parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
 export interface MediaRefLeadParams {
   apiKey: string;
   type: MediaType | "movie" | "tv";
@@ -198,7 +212,7 @@ export interface MediaRefLeadParams {
  * 由证据门决定是否生效。失败只打日志。
  * 剧集按整季提交，只核对请求的集在合集里集号不变（排除偏移和跨季接续）。不在这里比集数：
  * scraper 拉合集可能只拿到第一页，平台和 TMDB 更新进度也不同步；集数对不上由证据门转人工审核。
- * shortcut: 只按本机缓存去重（7 天），多个用户会重复提交同一条；MediaRef 有线索接口后改用它。
+ * 跨用户去重靠按周固定的 task_id（见 leadTaskId）；本机缓存只是省掉重复请求。
  */
 export const reportMediaRefLeads = async ({
   apiKey,
@@ -236,12 +250,13 @@ export const reportMediaRefLeads = async ({
 
   await Promise.all(
     leads.map(async (lead) => {
-      const cacheKey = `mediaref:lead:${type}:${tmdbId}:${isTv ? season : "-"}:${lead.namespace}:${lead.nativeId}`;
+      const leadKey = `${type}:${tmdbId}:${isTv ? season : "-"}:${lead.namespace}:${lead.nativeId}`;
+      const cacheKey = `mediaref:lead:${leadKey}`;
       try {
         if (await storage.getJson(cacheKey)) return;
         await fetch.post(
           CREATE_CHANGE_REQUEST_URL,
-          { target, ...lead, segments },
+          { target, ...lead, segments, taskId: leadTaskId(leadKey) },
           {
             headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
             timeout: TIMEOUT_SECONDS,

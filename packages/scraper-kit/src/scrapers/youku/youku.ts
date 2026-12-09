@@ -155,6 +155,7 @@ export class YoukuScraper extends BaseScraper<typeof youkuIdSchema> {
           episodeNumber: identity.episodeNumber ?? stageIssueMap.get(video.stage ?? "") ?? 0,
           episodePart: identity.part,
           episodeEdition: providerSupplement ? "bonus" : identity.edition,
+          variety: true,
           airDate: stageAirDate
             ? normalizeAirDate(`${stageAirDate[1]}-${stageAirDate[2]}-${stageAirDate[3]}`)
             : normalizeAirDate(video.published),

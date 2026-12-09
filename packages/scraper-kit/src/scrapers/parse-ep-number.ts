@@ -16,6 +16,12 @@ export const parseEpNumber = (title: string): number | null => {
     }
   }
 
+  // 腾讯纪录片等："第1集：14岁采访实录"、"第1集 标题"，集号在开头。
+  {
+    const m = /^第\s*([0-9]+)\s*[集话話回期](?=$|[\s:：（(])/.exec(s);
+    if (m) return toInt(m[1]);
+  }
+
   {
     const m = /S\d{1,3}\s*E(\d{1,4})\s*$/i.exec(s);
     if (m) return toInt(m[1]);

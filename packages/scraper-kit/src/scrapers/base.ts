@@ -20,6 +20,8 @@ export interface ProviderEpisodeInfo {
   episodePart?: EpisodePart;
   episodeEdition?: EpisodeEdition;
   airDate?: string;
+  /** 所在列表被识别为综艺（按期编号）。 */
+  variety?: boolean;
 }
 
 export interface ProviderSegmentInfo {

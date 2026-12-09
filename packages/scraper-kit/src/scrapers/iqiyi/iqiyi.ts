@@ -9,6 +9,7 @@ import {
   selectEpisodeCandidates,
 } from "../episode-identity";
 import {
+  type IqiyiEpisodeGroup,
   iqiyiCommentsResponseSchema,
   iqiyiIdSchema,
   iqiyiV3ApiResponseSchema,
@@ -204,54 +205,88 @@ export class IqiyiScraper extends BaseScraper<typeof iqiyiIdSchema> {
         return [];
       }
 
-      const episodes: ProviderEpisodeInfo[] = [];
+      const videos = (await this.pickAlbumGroups(entityId, response.data)).flatMap((group) => group.videos);
       const isVariety =
         forceVariety ||
         isVarietyEpisodeList(
-          response.data
+          videos
             .filter((episode) => !this.episodeBlacklistPattern.test(episode.title))
             .flatMap((episode) => [episode.short_display_name ?? "", episode.title]),
           context,
         );
 
-      let episodeIndex = 1;
-      for (const ep of response.data) {
+      const kept: { ep: (typeof videos)[number]; entityId: string }[] = [];
+      for (const ep of videos) {
         /**
          * 17: 预告
          */
         if (ep.mark_type_show === 17) {
           continue;
         }
-        const entityId = this.videoIdToEntityId(ep.videoId);
+        // 综艺的加更、纯享不是 content_type 1，但要留给 selectEpisodeCandidates 按版本挑。
+        if (!isVariety && ep.content_type !== undefined && String(ep.content_type) !== "1") {
+          continue;
+        }
+        const entityId = (ep.videoId ? this.videoIdToEntityId(ep.videoId) : null) ?? ep.tvId;
         if (!entityId) {
           continue;
         }
         if (!isVariety && this.episodeBlacklistPattern.test(ep.title)) {
           continue;
         }
+        kept.push({ ep, entityId });
+      }
+
+      // album_order 是平台的集号；只有每集都有且互不相同时才可信（全 0 或上下集共用一个号时不用）。
+      const orders = kept.map(({ ep }) => Number(ep.album_order));
+      const useAlbumOrder =
+        !isVariety &&
+        orders.every((order) => Number.isInteger(order) && order > 0) &&
+        new Set(orders).size === orders.length;
+
+      const episodes: ProviderEpisodeInfo[] = kept.map(({ ep, entityId }, index) => {
         const identity = isVariety
           ? parseVarietyEpisodeIdentity(`${ep.short_display_name ?? ""} ${ep.title}`)
           : { episodeNumber: null, part: "whole" as const, edition: "main" as const };
-        episodes.push({
+        const episodeIndex = index + 1;
+        return {
           provider: this.providerName,
           episodeId: this.generateIdString({ entityId, episodeId: entityId }),
           episodeTitle: ep.title,
           episodeNumber: isVariety
             ? (identity.episodeNumber ?? 0)
-            : ep.short_display_name
-              ? (this.getEpisodeIndexFromTitle(ep.short_display_name) ?? episodeIndex)
-              : episodeIndex,
+            : useAlbumOrder
+              ? orders[index]
+              : ep.short_display_name
+                ? (this.getEpisodeIndexFromTitle(ep.short_display_name) ?? episodeIndex)
+                : episodeIndex,
           episodePart: identity.part,
           episodeEdition: identity.edition,
-        });
-        episodeIndex += 1;
-      }
+          ...(isVariety ? { variety: true } : {}),
+        };
+      });
 
       return episodes;
     } catch (error) {
       this.logger.error("获取分集时发生错误：", error);
       return [];
     }
+  }
+
+  /**
+   * lw 接口会把同系列其他专辑（其他季、其他年份）的分组一起返回，只留请求的这个专辑。
+   * entityId 可能是专辑 ID，也可能是某一集的 tvId；后者要查一次 baseinfo 拿专辑 ID。认不出来时照旧全留。
+   */
+  private async pickAlbumGroups(entityId: string, groups: IqiyiEpisodeGroup[]) {
+    if (groups.length <= 1) return groups;
+    const byAlbum = (albumId: string) => groups.filter((group) => group.entityId === albumId);
+    const direct = byAlbum(entityId);
+    if (direct.length) return direct;
+    const albumId = await this.getVideoBaseInfo(entityId)
+      .then((info) => info?.albumId)
+      .catch(() => undefined);
+    const viaBaseInfo = albumId === undefined ? [] : byAlbum(String(albumId));
+    return viaBaseInfo.length ? viaBaseInfo : groups;
   }
 
   private createSign(params: Record<string, string>): string {

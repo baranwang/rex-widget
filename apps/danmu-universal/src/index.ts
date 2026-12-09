@@ -1,8 +1,10 @@
 // 必须最先导入：Rex 运行时没有 Text Encoding API，protobuf 加载时就要用。
 import "./libs/text-encoding";
 import "./libs/fetch";
+import { collectionProviderIdString, isProviderName } from "@rexnow/scraper-kit";
+import { uniqBy } from "es-toolkit";
 import { DoubanHistory } from "./experimental/douban-history";
-import { EMPTY_ANIME_CONFIG, type MediaType, PROVIDER_NAMES } from "./libs/constants";
+import { ALL_EPISODES_ANIME_PREFIX, EMPTY_ANIME_CONFIG, type MediaType, PROVIDER_NAMES } from "./libs/constants";
 import { z } from "./libs/zod";
 import { DoubanMatcher } from "./matchers/douban";
 import { getMediaRefEpisodeParams, pickLeadSource, reportMediaRefLeads } from "./matchers/mediaref";
@@ -318,6 +320,7 @@ searchDanmu = async (params) => {
   const season = mediaType === "tv" && params.season !== undefined ? Number(params.season) : null;
   const mediaRefApiKey = globalParams?.global.mediaRef.apiKey ?? "";
   let mediaRefEpisodeParams: GetEpisodeParam[] = [];
+  let mediaRefEpisodes: Awaited<ReturnType<typeof scraper.getEpisodes>> = [];
   if (isMovieOrTv && Number.isInteger(tmdbId)) {
     mediaRefEpisodeParams = await getMediaRefEpisodeParams({
       apiKey: mediaRefApiKey,
@@ -328,16 +331,22 @@ searchDanmu = async (params) => {
     });
     if (mediaRefEpisodeParams.length) {
       console.log("Found MediaRef episode params", mediaRefEpisodeParams);
-      const mediaRefEpisodes = await getMatchedEpisodes(mediaRefEpisodeParams, false);
-      if (mediaRefEpisodes.length) return toSearchResult(mediaRefEpisodes);
+      mediaRefEpisodes = await getMatchedEpisodes(mediaRefEpisodeParams, false);
     }
   }
+  const mediaRefHit = mediaRefEpisodes.length > 0;
+  const mediaRefProviders = new Set(mediaRefEpisodes.map((item) => item.provider));
 
   let episodesParams: GetEpisodeParam[] = [];
 
   const doubanMatcher = new DoubanMatcher();
   const { doubanIds, videoPlatformInfo, tmdbMatch, matches } = await doubanMatcher.getEpisodeParams(params);
-  episodesParams = episodesParams.concat(normalizeDoubanTvCollections(videoPlatformInfo));
+  // MediaRef 命中时只补它没有的平台，而且只用经 TMDB 精确对上的豆瓣条目；按名字搜到的和模糊搜索置信度低，不用。
+  const doubanPlatforms = mediaRefHit
+    ? (tmdbMatch?.videoPlatformInfo ?? []).filter((item) => !mediaRefProviders.has(item.provider))
+    : videoPlatformInfo;
+  const doubanParams = normalizeDoubanTvCollections(doubanPlatforms);
+  episodesParams = episodesParams.concat(doubanParams);
 
   try {
     if (
@@ -354,7 +363,7 @@ searchDanmu = async (params) => {
     console.error(error);
   }
 
-  if (fuzzyMatch === "always") {
+  if (fuzzyMatch === "always" && !mediaRefHit) {
     const searchEpisodes = await scraper.getEpisodeParams(params);
     episodesParams = episodesParams.concat(searchEpisodes);
   }
@@ -362,7 +371,7 @@ searchDanmu = async (params) => {
   let episodes = await getMatchedEpisodes(episodesParams);
   const requestedEpisode = mediaType === "tv" && episode !== undefined ? Number(episode) : undefined;
   const leadSource = episodes.length
-    ? pickLeadSource({ tmdbMatch, matches, episodes, episode: requestedEpisode })
+    ? pickLeadSource({ tmdbMatch, matches: mediaRefHit ? [] : matches, episodes, episode: requestedEpisode })
     : undefined;
   if (leadSource && isMovieOrTv && Number.isInteger(tmdbId)) {
     // Rex 不保证返回后还会跑完剩下的请求，所以返回前等上报完成（每个请求自带 3 秒超时）。
@@ -383,11 +392,18 @@ searchDanmu = async (params) => {
       console.error("MediaRef lead report failed", error instanceof Error ? error.message : error);
     }
   }
-  if (!episodes.length && fuzzyMatch === "auto") {
+  if (!episodes.length && !mediaRefHit && fuzzyMatch === "auto") {
     const searchEpisodes = await scraper.getEpisodeParams(params);
     episodes = await getMatchedEpisodes(searchEpisodes);
   }
 
+  episodes = [...mediaRefEpisodes, ...episodes];
+  if (!episodes.length && mediaType === "tv") {
+    // 综艺分期很乱：哪一期都对不上时，把 MediaRef 和豆瓣给的综艺合集整个列出来，让用户在 getDetail 里自己选。
+    // 模糊搜索的结果不可靠，不参与。
+    const varietyCollections = await getVarietyCollectionAnimes([...mediaRefEpisodeParams, ...doubanParams]);
+    if (varietyCollections.length) return { animes: varietyCollections };
+  }
   if (!episodes.length && checkShowEmptyAnimeTitle(params)) {
     return {
       animes: [
@@ -401,12 +417,42 @@ searchDanmu = async (params) => {
   return toSearchResult(episodes);
 };
 
+/** 每个综艺合集一个「全部 N 期」条目；不是综艺、列不出分集的合集跳过。 */
+const getVarietyCollectionAnimes = async (items: GetEpisodeParam[]) => {
+  const collections = uniqBy(
+    items.flatMap(({ provider, idString }) => {
+      if (!isProviderName(provider)) return [];
+      try {
+        return [{ provider, idString: collectionProviderIdString(provider, idString) }];
+      } catch {
+        return [];
+      }
+    }),
+    ({ provider, idString }) => `${provider}:${idString}`,
+  );
+  const animes = await Promise.all(
+    collections.map(async ({ provider, idString }) => {
+      const all = await scraper.getEpisodes({ provider, idString, listAll: true });
+      if (!all.some((item) => item.variety)) return null;
+      return {
+        animeId: `${ALL_EPISODES_ANIME_PREFIX}${provider}:${idString}`,
+        animeTitle: `[${PROVIDER_NAMES[provider as keyof typeof PROVIDER_NAMES]}] 没对上这一期，全部 ${all.length} 期手动选`,
+      };
+    }),
+  );
+  return animes.filter((item) => item !== null);
+};
+
 getDetail = async (params) => {
   scraper.setGlobalParams(params);
 
   const { animeId, type: mediaType, episode, episodeName, airDate } = params;
   if (!animeId || animeId === EMPTY_ANIME_CONFIG.ID) {
     return [];
+  }
+  if (animeId.toString().startsWith(ALL_EPISODES_ANIME_PREFIX)) {
+    const [provider, idString] = animeId.toString().slice(ALL_EPISODES_ANIME_PREFIX.length).split(":");
+    return scraper.getEpisodes({ provider, idString, listAll: true });
   }
 
   return scraper.getDetailWithAnimeId(animeId.toString(), mediaType as MediaType, episode, {

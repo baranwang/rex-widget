@@ -11,20 +11,34 @@ export const iqiyiIdSchema = z.object({
 
 export type IqiyiId = z.infer<typeof iqiyiIdSchema>;
 
+const idLike = z.union([z.number(), z.string()]);
+
 const iqiyiEpisodeTabDataVideoSchema = z
   .object({
-    page_url: z.string(),
+    page_url: z.string().nullish(),
+    /** 分集的 tvId */
+    qipu_id: idLike.optional(),
     short_display_name: z.string().optional(),
     title: z.string(),
     mark_type_show: z.int().optional(),
+    /** 1 是正片，3 是预告 */
+    content_type: idLike.optional(),
+    /** 平台给的集号 */
+    album_order: idLike.optional(),
   })
   .transform((v) => {
-    const videoId = v.page_url.match(/v_(\S+)\.html/)?.[1] ?? "";
+    const videoId = v.page_url?.match(/v_(\S+)\.html/)?.[1] ?? "";
     return {
       ...v,
       videoId,
+      tvId: v.qipu_id === undefined ? undefined : String(v.qipu_id),
     };
   });
+
+export type IqiyiEpisodeVideo = z.infer<typeof iqiyiEpisodeTabDataVideoSchema>;
+
+/** 一个专辑的分集。lw 接口会把同系列其他专辑（其他季、其他年份）的分组一起返回，`entityId` 是专辑 ID。 */
+export type IqiyiEpisodeGroup = { entityId?: string; videos: IqiyiEpisodeVideo[] };
 
 const safeParseVideo = (data: unknown) => {
   const result = iqiyiEpisodeTabDataVideoSchema.safeParse(data);
@@ -35,38 +49,32 @@ const safeParseVideo = (data: unknown) => {
   return result.data;
 };
 
+const toGroupEntityId = (v: unknown) => (typeof v === "number" || typeof v === "string" ? String(v) : undefined);
+
 const iqiyiTvTabSchema = z.object({
   bk_id: z.literal("selector_bk"),
   bk_type: z.literal("album_episodes"),
   data: z.object({
-    data: z
-      .array(
-        z.unknown().transform(
-          (v) =>
-            z
-              .object({
-                videos: z.object({
-                  feature_paged: z.record(z.any(), z.array(z.unknown())),
-                }),
-              })
-              .safeParse(v).data ?? null,
-        ),
-      )
-      .transform((v) => {
-        const output: z.infer<typeof iqiyiEpisodeTabDataVideoSchema>[] = [];
-        for (const rows of v) {
-          if (!rows) continue;
-          for (const value of Object.values(rows.videos?.feature_paged ?? {})) {
-            for (const item of value) {
-              const data = safeParseVideo(item);
-              if (data) {
-                output.push(data);
-              }
-            }
-          }
-        }
-        return output;
+    data: z.array(
+      z.unknown().transform((v): IqiyiEpisodeGroup | null => {
+        // shortcut: videos 是签名 URL 的分组（长剧）解析不了，直接跳过；要支持时照 media-ref 再请求一次。
+        const group = z
+          .object({
+            entity_id: z.unknown(),
+            videos: z.object({
+              feature_paged: z.record(z.string(), z.array(z.unknown())),
+              page_keys: z.array(z.string()).optional(),
+            }),
+          })
+          .safeParse(v).data;
+        if (!group) return null;
+        const { feature_paged: paged, page_keys: pageKeys } = group.videos;
+        return {
+          entityId: toGroupEntityId(group.entity_id),
+          videos: compact((pageKeys ?? Object.keys(paged)).flatMap((key) => (paged[key] ?? []).map(safeParseVideo))),
+        };
       }),
+    ),
   }),
 });
 
@@ -74,39 +82,38 @@ const iqiyiVarietyShowTabSchema = z.object({
   bk_id: z.literal("source_selector_bk"),
   bk_type: z.literal("video_list"),
   data: z.object({
-    data: z
-      .array(
-        z.unknown().transform((v) => {
-          const parsed = z
-            .object({
-              videos: z.array(
-                z.unknown().transform((item) => {
-                  return (
-                    z
-                      .object({
-                        data: z.array(z.unknown()),
-                      })
-                      .safeParse(item).data ?? null
-                  );
-                }),
-              ),
-            })
-            .safeParse(v);
+    data: z.array(
+      z.unknown().transform((v): IqiyiEpisodeGroup | null => {
+        const parsed = z
+          .object({
+            entity_id: z.unknown(),
+            videos: z.array(
+              z.unknown().transform((item) => {
+                return (
+                  z
+                    .object({
+                      data: z.array(z.unknown()),
+                    })
+                    .safeParse(item).data ?? null
+                );
+              }),
+            ),
+          })
+          .safeParse(v);
 
-          if (!parsed.success) return [];
+        if (!parsed.success) return null;
 
-          const list: z.infer<typeof iqiyiEpisodeTabDataVideoSchema>[] = [];
-          for (const row of parsed.data.videos) {
-            if (!row) continue;
-            for (const item of row.data) {
-              const d = safeParseVideo(item);
-              if (d) list.push(d);
-            }
+        const list: IqiyiEpisodeVideo[] = [];
+        for (const row of parsed.data.videos) {
+          if (!row) continue;
+          for (const item of row.data) {
+            const d = safeParseVideo(item);
+            if (d) list.push(d);
           }
-          return list;
-        }),
-      )
-      .transform((rows) => rows.flat()),
+        }
+        return { entityId: toGroupEntityId(parsed.data.entity_id), videos: list };
+      }),
+    ),
   }),
 });
 
@@ -118,13 +125,13 @@ const iqiyiMovieTabSchema = z.object({
       .object({
         videos: z.array(z.unknown()),
       })
-      .transform((v) => compact(v.videos.map(safeParseVideo))),
+      .transform((v): IqiyiEpisodeGroup[] => [{ videos: compact(v.videos.map(safeParseVideo)) }]),
   }),
 });
 
 export const iqiyiEpisodeTabSchema = z
   .union([iqiyiTvTabSchema, iqiyiMovieTabSchema, iqiyiVarietyShowTabSchema])
-  .transform((v) => v.data.data);
+  .transform((v) => compact(v.data.data));
 
 export const iqiyiV3ApiResponseSchema = z
   .object({
@@ -144,7 +151,7 @@ export const iqiyiV3ApiResponseSchema = z
       .optional(),
   })
   .transform((v) => {
-    let result: z.infer<typeof iqiyiEpisodeTabSchema> = [];
+    let result: IqiyiEpisodeGroup[] = [];
     for (const tab of v.data?.template.tabs ?? []) {
       for (const block of tab.blocks) {
         const { success, data } = iqiyiEpisodeTabSchema.safeParse(block);

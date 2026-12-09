@@ -281,6 +281,7 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
         episodeNumber: identity.episodeNumber ?? (isVariety ? 0 : (this.getEpisodeIndexFromTitle(title) ?? 0)),
         episodePart: identity.part,
         episodeEdition: identity.edition,
+        ...(isVariety ? { variety: true } : {}),
       };
     });
   }

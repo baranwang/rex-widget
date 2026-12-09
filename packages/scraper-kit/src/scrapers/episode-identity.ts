@@ -7,6 +7,8 @@ export type EpisodeEdition = "main" | "bonus" | "preview" | "special";
 export interface EpisodeMatchContext {
   episodeName?: string;
   airDate?: string;
+  /** 不按集号挑，返回合集里除预告外的全部分集（精确匹配不上时给用户手动选）。 */
+  listAll?: boolean;
 }
 
 export interface ParsedEpisodeIdentity {
@@ -112,6 +114,9 @@ export const selectEpisodeCandidates = <T extends ProviderEpisodeInfo>(
   episodeNumber?: number,
   context: EpisodeMatchContext = {},
 ) => {
+  if (context.listAll) {
+    return sortEpisodeCandidates(candidates.filter((candidate) => candidate.episodeEdition !== "preview"));
+  }
   const requestedIdentity = parseVarietyEpisodeIdentity(context.episodeName ?? "");
   const requestedAirDate = normalizeAirDate(context.airDate);
   const hasExplicitIssue = requestedIdentity.episodeNumber !== null;

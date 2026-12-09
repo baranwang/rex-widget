@@ -17,6 +17,8 @@ export type GetEpisodeParam = {
   episodeNumber?: number;
   episodeName?: string;
   airDate?: string;
+  /** 不按集号挑，返回合集的全部分集。 */
+  listAll?: boolean;
 };
 
 export class Scraper {
@@ -140,11 +142,11 @@ export class Scraper {
 
   async getEpisodes(...args: GetEpisodeParam[]) {
     const tasks: Promise<ProviderEpisodeInfo[]>[] = [];
-    for (const { provider, idString, episodeNumber, episodeName, airDate } of uniqWith(args, isEqual)) {
+    for (const { provider, idString, episodeNumber, episodeName, airDate, listAll } of uniqWith(args, isEqual)) {
       const scraper = this.scraperMap[provider];
       if (!scraper) continue;
       tasks.push(
-        scraper.getEpisodes(idString, episodeNumber, { episodeName, airDate }).catch((error) => {
+        scraper.getEpisodes(idString, episodeNumber, { episodeName, airDate, listAll }).catch((error) => {
           console.error(error);
           return [];
         }),

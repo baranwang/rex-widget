@@ -134,6 +134,12 @@ describe("variety candidate selection", () => {
     ]);
   });
 
+  test("listAll ignores the requested issue and keeps every non-preview item", () => {
+    expect(
+      selectEpisodeCandidates(episodes, 3, { episodeName: "第3期", listAll: true }).map((episode) => episode.episodeId),
+    ).toEqual(["main-upper", "main-lower", "bonus"]);
+  });
+
   test("uses requested part or edition when that identity is explicit", () => {
     expect(
       selectEpisodeCandidates(episodes, 8, { episodeName: "第8期下" }).map((episode) => episode.episodeId),
