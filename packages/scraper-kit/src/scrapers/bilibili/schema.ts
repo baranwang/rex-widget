@@ -17,6 +17,8 @@ const pgcEpisodeSchema = z.object({
   title: z.string(),
   show_title: z.string(),
   long_title: z.string(),
+  /** 上线时间，Unix 秒 */
+  pub_time: z.number().optional(),
 });
 
 export const pgcEpisodeResultSchema = z.object({

@@ -32,5 +32,9 @@ describe("public API exports", () => {
     expect(scraperKit.parseEpNumber("第十二话")).toBe(12);
     expect(scraperKit.parseEpNumber("Some Show S02E03")).toBe(3);
     expect(scraperKit.parseEpNumber("trailer")).toBeNull();
+    expect(scraperKit.parseEpNumber("第1集：14岁采访实录")).toBe(1);
+    expect(scraperKit.parseEpNumber("第3集 2024")).toBe(3);
+    expect(scraperKit.parseEpNumber("第12集(上)")).toBe(12);
+    expect(scraperKit.parseEpNumber("第1集精彩看点")).toBeNull();
   });
 });

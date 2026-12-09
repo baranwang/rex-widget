@@ -30,3 +30,32 @@ describe("preserveDanmakuColor config", () => {
     expect(config.global.experimental.doubanHistory.enabled).toBe(false);
   });
 });
+
+describe("minLikeCount config", () => {
+  test.each([
+    [{}, 0],
+    [{ "global.content.minLikeCount": "0" }, 0],
+    [{ "global.content.minLikeCount": "10" }, 10],
+    [{ "global.content.minLikeCount": "50" }, 50],
+    [{ "global.content.minLikeCount": "100" }, 100],
+    [{ "global.content.minLikeCount": "200" }, 0],
+    [{ "global.content.minLikeCount": 50 }, 0],
+    [{ "global.content.minLikeCount": "true" }, 0],
+    [{ "global.content.minLikeCount": null }, 0],
+  ])("parses minLikeCount from %j as %s", (input, expected) => {
+    expect(globalParamsConfigSchema.parse(input).global.content.minLikeCount).toBe(expected);
+  });
+
+  test("minLikeCount keeps sibling content options", () => {
+    const config = globalParamsConfigSchema.parse({
+      "global.content.aggregation": "false",
+      "global.content.preserveDanmakuColor": "false",
+      "global.content.minLikeCount": "50",
+    });
+    expect(config.global.content).toMatchObject({
+      aggregation: false,
+      preserveDanmakuColor: false,
+      minLikeCount: 50,
+    });
+  });
+});

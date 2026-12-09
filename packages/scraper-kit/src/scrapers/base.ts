@@ -20,6 +20,8 @@ export interface ProviderEpisodeInfo {
   episodePart?: EpisodePart;
   episodeEdition?: EpisodeEdition;
   airDate?: string;
+  /** 所在列表被识别为综艺（按期编号）。 */
+  variety?: boolean;
 }
 
 export interface ProviderSegmentInfo {
@@ -46,6 +48,8 @@ export const providerCommentItemSchema = z.object({
   mode: z.enum(CommentMode).catch(CommentMode.SCROLL).optional().default(CommentMode.SCROLL),
   color: z.number().catch(DEFAULT_COLOR_INT).optional().default(DEFAULT_COLOR_INT),
   content: z.string(),
+  /** 平台给的点赞数；平台不提供或解析不了时为空。 */
+  likeCount: z.coerce.number().int().min(0).optional().catch(undefined),
 });
 
 export type ProviderCommentItem = z.infer<typeof providerCommentItemSchema>;

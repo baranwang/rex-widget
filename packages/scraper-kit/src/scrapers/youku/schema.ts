@@ -46,6 +46,7 @@ const youkuCommentSchema = z
     id: z.number(),
     content: z.string(),
     playat: z.number().transform((v) => v / 1000), // milliseconds
+    extFields: z.looseObject({ voteUp: z.unknown().optional() }).nullish().catch(undefined),
     propertis: z
       .string()
       .nullish()
@@ -75,6 +76,7 @@ const youkuCommentSchema = z
         mode: v.propertis?.pos,
         color: v.propertis?.color,
         content: v.content,
+        likeCount: v.extFields?.voteUp,
       }).data ?? null
     );
   });

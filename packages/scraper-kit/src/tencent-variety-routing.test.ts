@@ -171,3 +171,183 @@ describe("Tencent variety routing", () => {
     );
   });
 });
+
+// 以下夹具裁剪自真实接口返回：毛雪汪 mzc00200xkb43kw（按年分章节）、半熟恋人 mzc00200x8zylq0（正片 57 条分两页）。
+type FixtureItem = Record<string, string>;
+const pageResponse = (items: FixtureItem[], moduleParams: Record<string, string> = {}) => ({
+  data: {
+    module_list_datas: [
+      {
+        module_datas: [
+          {
+            module_params: { has_next: "false", next_page_context: "", ...moduleParams },
+            item_data_lists: { item_datas: items.map((item_params) => ({ item_params })) },
+          },
+        ],
+      },
+    ],
+  },
+});
+const ep = (vid: string, title: string, publishDate: string, episodeOnChapter = ""): FixtureItem => ({
+  vid,
+  title,
+  union_title: title,
+  is_trailer: "0",
+  publish_date: `${publishDate} 00:00:00`,
+  episode_on_chapter: episodeOnChapter,
+});
+const chapter = (title: string, cid = "mzc00200xkb43kw", selected?: string): FixtureItem => ({
+  title,
+  page_context: `chapter_name=${encodeURIComponent(title)}&cid=${cid}&detail_page_type=1&id_type=1&req_type=0&tab_type=6`,
+  page_id: "vsite_episode_list",
+  page_type: "detail_operation",
+  ...(selected ? { selected } : {}),
+});
+
+const pageContextOf = (body: unknown) => (body as { page_params: { page_context: string } }).page_params.page_context;
+
+describe("Tencent variety full list", () => {
+  const maoFirstPage = pageResponse([
+    ep("y0040vgh12b", "第1期：廖俊涛到访，毛不易李雪琴聊北漂", "2021-11-01", "2"),
+    ep("u00417xs7yu", "第2期：杨迪带搞怪搬家礼，传授省钱绝招", "2021-11-08", "3"),
+    chapter("2021冬", "mzc00200xkb43kw", "1"),
+    chapter("2023冬"),
+    chapter("2024春"),
+    chapter("2024秋"),
+    chapter("2025春"),
+    // 同系列其他节目也以章节条目出现，cid 不同，不能当成本节目的章节。
+    { ...chapter("毛雪汪 第二季", "mzc00200other00"), page_context: "cid=mzc00200other00&lid=90284&req_type=0" },
+  ]);
+  const maoChapters: Record<string, ReturnType<typeof pageResponse>> = {
+    "2023冬": pageResponse([ep("a1", "第1期：2023冬的第1期", "2023-12-04")]),
+    "2024春": pageResponse([ep("b1", "第1期：2024春的第1期", "2024-03-04")]),
+    "2024秋": pageResponse(
+      [
+        ep("t4100xc60va", "百期迎宾特辑：毛毛雪琴绞尽脑汁送“壕礼”", "2024-10-28"),
+        ep("t4100cguxay", "第100期：百期宴开席！小辣好妹妹红毯大秀", "2024-11-04"),
+      ],
+      { has_next: "true", next_page_context: "chapter_name=2024秋&list_page_context=page_context%3Apg%3D1%3B" },
+    ),
+    "2024秋#2": pageResponse([ep("g4100next01", "第109期：E人的爱", "2025-01-06")]),
+    "2025春": pageResponse([ep("c1", "第1期：2025春的第1期", "2025-03-03")]),
+  };
+  const mockMao = (requests: string[]) =>
+    initializeFetchAdapter({
+      async get<_T>() {
+        throw new Error("Unexpected GET request");
+      },
+      async post<T>(_url: string, body: unknown) {
+        const pageContext = pageContextOf(body);
+        requests.push(pageContext);
+        const chapterName = decodeURIComponent(/chapter_name=([^&]*)/.exec(pageContext)?.[1] ?? "");
+        const data = !pageContext
+          ? maoFirstPage
+          : pageContext.includes("list_page_context")
+            ? maoChapters[`${chapterName}#2`]
+            : maoChapters[chapterName];
+        if (!data) throw new Error(`Unexpected page_context ${pageContext}`);
+        return { data: data as T, statusCode: 200, headers: {} };
+      },
+    });
+
+  test("按年分章节的综艺：按播出年份只读那几个章节，期号对上后带章节名", async () => {
+    const requests: string[] = [];
+    mockMao(requests);
+
+    const episodes = await new TencentScraper().getEpisodes("cid=mzc00200xkb43kw", 100, {
+      episodeName: "第100期",
+      airDate: "2024-11-04",
+    });
+
+    expect(episodes).toEqual([
+      expect.objectContaining({
+        episodeId: "cid=mzc00200xkb43kw&vid=t4100cguxay",
+        episodeTitle: "[2024秋] 第100期：百期宴开席！小辣好妹妹红毯大秀",
+        episodeNumber: 100,
+        airDate: "2024-11-04",
+      }),
+    ]);
+    // 首页 + 2023冬、2024春、2024秋 + 2024秋第二页；2021冬、2025春和别的 cid 都不读。
+    expect(requests.map((ctx) => /chapter_name=([^&]*)/.exec(ctx)?.[1] ?? "")).toEqual([
+      "",
+      encodeURIComponent("2023冬"),
+      encodeURIComponent("2024春"),
+      encodeURIComponent("2024秋"),
+      "2024秋",
+    ]);
+  });
+
+  test("秋季章节跨年播到次年初时，按次年的播出日期也能找到", async () => {
+    const requests: string[] = [];
+    mockMao(requests);
+
+    const episodes = await new TencentScraper().getEpisodes("cid=mzc00200xkb43kw", 109, {
+      episodeName: "第109期",
+      airDate: "2025-01-06",
+    });
+
+    expect(episodes).toEqual([
+      expect.objectContaining({
+        episodeId: "cid=mzc00200xkb43kw&vid=g4100next01",
+        episodeTitle: "[2024秋] 第109期：E人的爱",
+      }),
+    ]);
+  });
+
+  test("没有播出日期时读全部章节，旧章节的同号期不会被当成唯一结果", async () => {
+    const requests: string[] = [];
+    mockMao(requests);
+
+    const episodes = await new TencentScraper().getEpisodes("cid=mzc00200xkb43kw", 1, { episodeName: "第1期" });
+
+    expect(episodes.map((episode) => episode.episodeTitle).sort()).toEqual([
+      "[2021冬] 第1期：廖俊涛到访，毛不易李雪琴聊北漂",
+      "[2023冬] 第1期：2023冬的第1期",
+      "[2024春] 第1期：2024春的第1期",
+      "[2025春] 第1期：2025春的第1期",
+    ]);
+    expect(requests.some((ctx) => ctx.includes("mzc00200other00"))).toBe(false);
+  });
+
+  test("列全部期时顺着 next_page_context 翻完正片", async () => {
+    const requests: unknown[] = [];
+    initializeFetchAdapter({
+      async get<_T>() {
+        throw new Error("Unexpected GET request");
+      },
+      async post<T>(_url: string, body: unknown) {
+        requests.push(body);
+        const pageContext = pageContextOf(body);
+        const data = !pageContext
+          ? pageResponse(
+              [
+                ep("r4102dbfsrv", "第1期上：刺激开局！三人约会暗潮汹涌", "2026-06-01"),
+                // 「陪看」等衍生标签也长得像章节条目，不能去读。
+                {
+                  ...chapter("陪看", "mzc00200x8zylq0"),
+                  page_context:
+                    "chapter_name=陪看&cid=mzc00200x8zylq0&report.tab_id=陪看&report.tab_type=derivative&req_type=0",
+                },
+              ],
+              {
+                has_next: "true",
+                next_page_context: "chapter_name=正片&cid=mzc00200x8zylq0&list_page_context=page_context%3Apg%3D1%3B",
+              },
+            )
+          : pageResponse([ep("x7upper0001", "第7期上：真心叩问，全员迎来爆灯", "2026-07-13")]);
+        return { data: data as T, statusCode: 200, headers: {} };
+      },
+    });
+
+    const episodes = await new TencentScraper().getEpisodes("cid=mzc00200x8zylq0", undefined, {
+      episodeName: "第7期上",
+    });
+
+    expect(episodes).toEqual([
+      expect.objectContaining({ episodeId: "cid=mzc00200x8zylq0&vid=x7upper0001", episodePart: "upper" }),
+    ]);
+    expect(requests).toHaveLength(2);
+    // 翻页请求必须带 page_size，否则接口只回 {"ret":0}。
+    expect(requests[1]).toEqual(expect.objectContaining({ page_params: expect.objectContaining({ page_size: "30" }) }));
+  });
+});

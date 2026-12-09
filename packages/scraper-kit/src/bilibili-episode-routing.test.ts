@@ -117,4 +117,45 @@ describe("Bilibili episode routing", () => {
       }),
     ]);
   });
+
+  test("综艺分集按北京时间带上线日期，没有期号时按播出日期挑出那一期", async () => {
+    const issue = (aid: number, title: string, pubTime: number) => ({
+      aid,
+      cid: aid + 100,
+      badge: "",
+      duration: 3_600_000,
+      title,
+      show_title: title,
+      long_title: "",
+      pub_time: pubTime,
+    });
+    initializeFetchAdapter({
+      async get<T>() {
+        return {
+          data: {
+            code: 0,
+            result: {
+              episodes: [
+                // 2024-11-01 20:00 北京时间
+                issue(1, "第1期", 1730462400),
+                // 2024-11-09 00:30 北京时间，UTC 还是 11-08
+                issue(2, "第2期", 1731083400),
+              ],
+            },
+          } as T,
+          statusCode: 200,
+          headers: {},
+        };
+      },
+      async post<_T>() {
+        throw new Error("Unexpected POST request");
+      },
+    });
+
+    const episodes = await new BilibiliScraper().getEpisodes("seasonId=variety", 5, { airDate: "2024-11-09" });
+
+    expect(episodes).toEqual([
+      expect.objectContaining({ episodeId: "seasonId=variety&aid=2&cid=102", airDate: "2024-11-09" }),
+    ]);
+  });
 });

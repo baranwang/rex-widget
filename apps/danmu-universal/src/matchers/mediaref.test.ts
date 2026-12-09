@@ -3,7 +3,7 @@ import "../index";
 import { initializeFetchAdapter } from "../libs/fetch";
 import { scraper } from "../scrapers";
 import { DoubanMatcher } from "./douban";
-import { getMediaRefEpisodeParams, reportMediaRefLeads } from "./mediaref";
+import { getMediaRefEpisodeParams, leadTaskId, reportMediaRefLeads } from "./mediaref";
 
 type Seg = {
   season: number;
@@ -204,6 +204,9 @@ describe("getMediaRefEpisodeParams", () => {
   });
 });
 
+const CREATE_CR_URL = "https://api.mediaref.org/mediaref.v1.ChangeRequestService/CreateChangeRequest";
+const okCr = { data: { changeRequest: { id: "cr" } }, statusCode: 200, headers: {} };
+
 describe("searchDanmu 接入 MediaRef", () => {
   const tencentEpisode = {
     provider: "tencent",
@@ -212,33 +215,94 @@ describe("searchDanmu 接入 MediaRef", () => {
     episodeNumber: 15,
   };
 
-  test("MediaRef 命中就直接返回，不再走豆瓣", async () => {
-    mockPost().mockResolvedValueOnce(
-      mediaRefResponse("tv", [
-        {
-          namespace: "tencent",
-          nativeId: "mzc00200mp8vo9b",
-          segments: [{ season: 2, episodeStart: 1, targetEpisodeStart: 13 }],
-        },
-      ]) as never,
-    );
-    const douban = rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams");
-    const getEpisodes = rs.spyOn(scraper, "getEpisodes").mockResolvedValueOnce([tencentEpisode]);
-
-    const result = await searchDanmu({
+  const iqiyiEpisode = {
+    provider: "iqiyi",
+    episodeId: "iqiyi:entityId=5328486914190101&episodeId=3",
+    episodeTitle: "第3集",
+    episodeNumber: 3,
+  };
+  const hitTencent = () =>
+    mockPost()
+      .mockResolvedValueOnce(
+        mediaRefResponse("tv", [
+          {
+            namespace: "tencent",
+            nativeId: "mzc00200mp8vo9b",
+            segments: [{ season: 2, episodeStart: 1, targetEpisodeStart: 13 }],
+          },
+        ]) as never,
+      )
+      .mockResolvedValue(okCr as never);
+  const searchS2E3 = (tmdbId: string, fuzzyMatch = "always") =>
+    searchDanmu({
       type: "tv",
-      tmdbId: "200",
+      tmdbId,
       season: "2",
       episode: "3",
+      fuzzyMatch,
       "global.mediaRef.apiKey": "user-key",
     } as SearchDanmuParams);
 
-    expect(getEpisodes).toHaveBeenCalledWith({
-      provider: "tencent",
-      idString: "cid=mzc00200mp8vo9b",
-      episodeNumber: 15,
+  test("MediaRef 命中后只补豆瓣经 TMDB 精确对上、MediaRef 没有的平台，不用按名字搜到的和模糊搜索", async () => {
+    hitTencent();
+    const tencent = { provider: "tencent", idString: "cid=mzc00200mp8vo9b" };
+    const iqiyi = { provider: "iqiyi", idString: "entityId=5328486914190101" };
+    const byName = { provider: "bilibili", idString: "seasonId=28770" };
+    rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockResolvedValueOnce({
+      doubanIds: ["35000010", "35000011"],
+      videoPlatformInfo: [tencent, iqiyi, byName],
+      tmdbMatch: { doubanId: "35000010", videoPlatformInfo: [tencent, iqiyi] },
+      matches: [
+        { doubanId: "35000010", videoPlatformInfo: [tencent, iqiyi] },
+        { doubanId: "35000011", videoPlatformInfo: [byName] },
+      ],
     });
-    expect(douban).not.toHaveBeenCalled();
+    const fuzzy = rs.spyOn(scraper, "getEpisodeParams");
+    const getEpisodes = rs
+      .spyOn(scraper, "getEpisodes")
+      .mockResolvedValueOnce([tencentEpisode])
+      .mockResolvedValueOnce([iqiyiEpisode]);
+
+    const result = await searchS2E3("200");
+
+    expect(getEpisodes.mock.calls).toEqual([
+      [{ provider: "tencent", idString: "cid=mzc00200mp8vo9b", episodeNumber: 15 }],
+      [{ ...iqiyi, episodeNumber: 3 }],
+    ]);
+    expect(fuzzy).not.toHaveBeenCalled();
+    expect(result?.animes).toEqual([
+      { animeId: tencentEpisode.episodeId, animeTitle: "[腾讯视频] 第15集" },
+      { animeId: iqiyiEpisode.episodeId, animeTitle: "[爱奇艺] 第3集" },
+    ]);
+  });
+
+  test("MediaRef 命中后豆瓣出错，仍返回 MediaRef 的结果", async () => {
+    hitTencent();
+    rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockRejectedValueOnce(new Error("HTTP 503"));
+    rs.spyOn(scraper, "getEpisodes").mockResolvedValueOnce([tencentEpisode]).mockResolvedValue([]);
+
+    const result = await searchS2E3("205", "never");
+
+    expect(result?.animes).toEqual([{ animeId: tencentEpisode.episodeId, animeTitle: "[腾讯视频] 第15集" }]);
+  });
+
+  test("MediaRef 命中、豆瓣没有经 TMDB 精确对上的条目时只返回 MediaRef 的结果", async () => {
+    hitTencent();
+    rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockResolvedValueOnce({
+      doubanIds: ["35000012"],
+      videoPlatformInfo: [{ provider: "bilibili", idString: "seasonId=28770" }],
+      matches: [{ doubanId: "35000012", videoPlatformInfo: [{ provider: "bilibili", idString: "seasonId=28770" }] }],
+    });
+    const fuzzy = rs.spyOn(scraper, "getEpisodeParams");
+    const getEpisodes = rs.spyOn(scraper, "getEpisodes").mockResolvedValueOnce([tencentEpisode]).mockResolvedValue([]);
+
+    const result = await searchS2E3("204", "auto");
+
+    expect(getEpisodes.mock.calls[0]).toEqual([
+      { provider: "tencent", idString: "cid=mzc00200mp8vo9b", episodeNumber: 15 },
+    ]);
+    expect(getEpisodes.mock.calls.flat().some((call) => call?.provider === "bilibili")).toBe(false);
+    expect(fuzzy).not.toHaveBeenCalled();
     expect(result?.animes).toEqual([{ animeId: tencentEpisode.episodeId, animeTitle: "[腾讯视频] 第15集" }]);
   });
 
@@ -271,10 +335,20 @@ describe("searchDanmu 接入 MediaRef", () => {
   });
 });
 
-const CREATE_CR_URL = "https://api.mediaref.org/mediaref.v1.ChangeRequestService/CreateChangeRequest";
-const okCr = { data: { changeRequest: { id: "cr" } }, statusCode: 200, headers: {} };
 const leadBodies = (post: ReturnType<typeof mockPost>) =>
   post.mock.calls.filter(([url]) => url === CREATE_CR_URL).map(([, body]) => body);
+
+describe("leadTaskId", () => {
+  test("同一条线索同一周固定、换周就变，格式是 UUID", () => {
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const monday = 2900 * week;
+    const id = leadTaskId("tv:300:2:tencent:mzc00200mp8vo9b", monday);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(leadTaskId("tv:300:2:tencent:mzc00200mp8vo9b", monday + week - 1)).toBe(id);
+    expect(leadTaskId("tv:300:2:tencent:mzc00200mp8vo9b", monday + week)).not.toBe(id);
+    expect(leadTaskId("tv:300:2:douban:35000000", monday)).not.toBe(id);
+  });
+});
 
 describe("reportMediaRefLeads", () => {
   const base = {
@@ -308,7 +382,7 @@ describe("reportMediaRefLeads", () => {
     const target = { tmdb: { type: "MEDIA_TYPE_TV", id: 300 } };
     const segments = [{ wholeSeason: { season: 2, baseline: "tmdb" } }];
     expect(leadBodies(post)).toEqual([
-      { target, namespace: "douban", nativeId: "35000000", segments },
+      { target, namespace: "douban", nativeId: "35000000", segments, taskId: leadTaskId("tv:300:2:douban:35000000") },
       {
         target,
         namespace: "tencent",
@@ -316,6 +390,7 @@ describe("reportMediaRefLeads", () => {
         variantDescription: "原声",
         setDefaultVariant: true,
         segments,
+        taskId: leadTaskId("tv:300:2:tencent:mzc00200mp8vo9b"),
       },
     ]);
     const [, , options] = post.mock.calls[0] as unknown as [string, unknown, { headers: Record<string, string> }];

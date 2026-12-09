@@ -153,6 +153,7 @@ export class MgTVScraper extends BaseScraper<typeof mgtvIdSchema> {
         episodeNumber: isVariety ? (identity.episodeNumber ?? 0) : (this.getEpisodeIndexFromTitle(ep.t2) ?? index + 1),
         episodePart: identity.part,
         episodeEdition: identity.edition,
+        ...(isVariety ? { variety: true } : {}),
         airDate: ep.t2,
       };
     });
