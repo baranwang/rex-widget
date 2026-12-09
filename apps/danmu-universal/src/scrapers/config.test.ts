@@ -30,3 +30,29 @@ describe("preserveDanmakuColor config", () => {
     expect(config.global.experimental.doubanHistory.enabled).toBe(false);
   });
 });
+
+describe("showLikeCount config", () => {
+  test.each([
+    [{}, false],
+    [{ "global.content.showLikeCount": "true" }, true],
+    [{ "global.content.showLikeCount": "false" }, false],
+    [{ "global.content.showLikeCount": "invalid" }, false],
+    [{ "global.content.showLikeCount": true }, false],
+    [{ "global.content.showLikeCount": null }, false],
+  ])("parses showLikeCount from %j as %s", (input, expected) => {
+    expect(globalParamsConfigSchema.parse(input).global.content.showLikeCount).toBe(expected);
+  });
+
+  test("showLikeCount keeps sibling content options", () => {
+    const config = globalParamsConfigSchema.parse({
+      "global.content.aggregation": "false",
+      "global.content.preserveDanmakuColor": "false",
+      "global.content.showLikeCount": "true",
+    });
+    expect(config.global.content).toMatchObject({
+      aggregation: false,
+      preserveDanmakuColor: false,
+      showLikeCount: true,
+    });
+  });
+});

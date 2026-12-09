@@ -11,6 +11,20 @@ import type {
 } from "./base";
 import { type GlobalParamsConfig, globalParamsConfigSchema } from "./config";
 
+/**
+ * 低于这个数不显示点赞数：实测各平台一个分段里大半弹幕只有个位数的赞，全标上会满屏「👍1」「👍3」；
+ * 10 赞及以上在腾讯约占一个 30 秒分段的 5%~10%，接近腾讯播放器自己挑出来标赞的比例。
+ */
+export const MIN_LIKE_COUNT_TO_SHOW = 10;
+
+/** 跟腾讯播放器一样把点赞数接在弹幕后面，上万的缩成「x.x万」免得太长。 */
+export function formatLikeCount(likeCount: number) {
+  if (likeCount >= 10000) {
+    return `👍${Number((likeCount / 10000).toFixed(1))}万`;
+  }
+  return `👍${likeCount}`;
+}
+
 export type GetEpisodeParam = {
   provider: string;
   idString: string;
@@ -90,7 +104,10 @@ export class Scraper {
     });
 
     const settled = await Promise.all(tasks);
-    const contentMap = new Map<string, { item: ProviderCommentItem; count: number; provider: string }>();
+    const contentMap = new Map<
+      string,
+      { item: ProviderCommentItem; count: number; likeCount: number; provider: string }
+    >();
     for (const result of settled) {
       if (!result?.comments?.length) continue;
 
@@ -106,18 +123,28 @@ export class Scraper {
 
         const existing = contentMap.get(key);
         if (!existing) {
-          contentMap.set(key, { item: comment, count: 1, provider: result.provider });
+          contentMap.set(key, {
+            item: comment,
+            count: 1,
+            likeCount: comment.likeCount ?? 0,
+            provider: result.provider,
+          });
         } else {
           if (comment.timestamp < existing.item.timestamp) {
             existing.item = comment;
           }
           existing.count += 1;
+          // 聚合时点赞数取最大：显示的是某一条真实弹幕在平台上的赞数，热度已经由「× N」体现，求和会重复计算。
+          existing.likeCount = Math.max(existing.likeCount, comment.likeCount ?? 0);
         }
       }
     }
     const comments: CommentItem[] = [];
-    contentMap.forEach(({ item, count, provider }) => {
-      const content = count > 1 ? `${item.content} × ${count}` : item.content;
+    contentMap.forEach(({ item, count, likeCount, provider }) => {
+      let content = count > 1 ? `${item.content} × ${count}` : item.content;
+      if (this.globalParams.global.content.showLikeCount && likeCount >= MIN_LIKE_COUNT_TO_SHOW) {
+        content = `${content} ${formatLikeCount(likeCount)}`;
+      }
       const color = this.globalParams.global.content.preserveDanmakuColor ? item.color : DEFAULT_COLOR_INT;
       comments.push({
         cid: item.id,

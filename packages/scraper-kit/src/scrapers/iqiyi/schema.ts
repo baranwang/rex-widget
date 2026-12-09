@@ -183,6 +183,7 @@ const iqiyiCommentsEntrySchema = z.object({
                 contentId: z.string(),
                 content: z.string(),
                 showTime: z.number(),
+                likeCount: z.unknown().optional(),
                 color: z
                   .string()
                   .optional()
@@ -195,6 +196,7 @@ const iqiyiCommentsEntrySchema = z.object({
                   timestamp: v.showTime,
                   color: v.color,
                   content: v.content,
+                  likeCount: v.likeCount,
                 }).data;
               })
               .safeParse(v).data,

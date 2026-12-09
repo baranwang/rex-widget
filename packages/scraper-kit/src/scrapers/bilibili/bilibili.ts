@@ -151,6 +151,7 @@ export class BilibiliScraper extends BaseScraper<typeof bilibiliIdSchema> {
           mode: comment.mode,
           color: comment.color,
           content: sanitizedContent,
+          likeCount: comment.likeNum,
         }).data ?? null
       );
     });

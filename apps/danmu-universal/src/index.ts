@@ -8,7 +8,7 @@ import { ALL_EPISODES_ANIME_PREFIX, EMPTY_ANIME_CONFIG, type MediaType, PROVIDER
 import { z } from "./libs/zod";
 import { DoubanMatcher } from "./matchers/douban";
 import { getMediaRefEpisodeParams, pickLeadSource, reportMediaRefLeads } from "./matchers/mediaref";
-import { type GetEpisodeParam, scraper } from "./scrapers";
+import { type GetEpisodeParam, MIN_LIKE_COUNT_TO_SHOW, scraper } from "./scrapers";
 
 if (import.meta.rstest) {
   Object.defineProperty(globalThis, "WidgetMetadata", {
@@ -132,6 +132,23 @@ WidgetMetadata = {
       name: "global.content.preserveDanmakuColor",
       description: "关闭后，弹幕统一显示为白色",
       value: "true",
+      type: "enumeration",
+      enumOptions: [
+        {
+          title: "开启",
+          value: "true",
+        },
+        {
+          title: "关闭",
+          value: "false",
+        },
+      ],
+    },
+    {
+      title: "显示点赞数",
+      name: "global.content.showLikeCount",
+      description: "在弹幕后面显示点赞数（仅显示 10 赞及以上，人人视频没有点赞数）",
+      value: "false",
       type: "enumeration",
       enumOptions: [
         {
@@ -509,6 +526,23 @@ if (import.meta.rstest) {
         { title: "关闭", value: "false" },
       ],
     });
+    expect(option?.belongTo).toBeUndefined();
+  });
+
+  test("注册显示点赞数开关，默认关闭", () => {
+    const option = WidgetMetadata.globalParams?.find((param) => param.name === "global.content.showLikeCount");
+
+    expect(option).toMatchObject({
+      title: "显示点赞数",
+      name: "global.content.showLikeCount",
+      value: "false",
+      type: "enumeration",
+      enumOptions: [
+        { title: "开启", value: "true" },
+        { title: "关闭", value: "false" },
+      ],
+    });
+    expect(option?.description).toContain(`${MIN_LIKE_COUNT_TO_SHOW} 赞`);
     expect(option?.belongTo).toBeUndefined();
   });
 }
