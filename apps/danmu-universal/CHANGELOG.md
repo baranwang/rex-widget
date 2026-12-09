@@ -1,5 +1,23 @@
 # @rexnow/danmu-universal
 
+## 0.19.0
+
+### Minor Changes
+
+- b13b368: 新增「显示点赞数」选项（默认关闭），可选 10 / 50 / 100 赞以上：高赞弹幕末尾显示点赞数，例如「终于上映啦 ♡274」，上万显示为「♡1.2万」。点赞数来自腾讯、B 站、爱奇艺、优酷、芒果的弹幕接口，人人视频没有点赞数不显示；同内容聚合成「× N」时取其中最大的点赞数。scraper-kit 的 `ProviderCommentItem` 新增可选的 `likeCount` 字段。
+
+### Patch Changes
+
+- b13b368: 爱奇艺分集只取请求的专辑，不再混入同系列其他季；跳过非正片（content_type 不是 1），集号优先用平台的 album_order。集号解析支持「第1集：标题」这种集号在开头的写法。
+- b13b368: MediaRef 命中后不再直接返回：补上豆瓣经 TMDB 精确对上、而 MediaRef 还没有的平台，按名字搜到的豆瓣条目和模糊搜索仍然跳过。线索上报带上按周固定的 task_id，由 MediaRef 在所有用户之间去重，被驳回的线索下周可以再交一次。
+- b13b368: 综艺一期都对不上时，把 MediaRef 和豆瓣给的综艺合集列成「全部 N 期」条目，用户在详情里手动选是哪一期。scraper-kit 新增 `listAll` 匹配选项，分集带上 `variety` 标记。
+- Updated dependencies [b13b368]
+- Updated dependencies [b13b368]
+- Updated dependencies [b13b368]
+- Updated dependencies [b13b368]
+- Updated dependencies [b13b368]
+  - @rexnow/scraper-kit@0.0.3
+
 ## 0.18.3
 
 ### Patch Changes
