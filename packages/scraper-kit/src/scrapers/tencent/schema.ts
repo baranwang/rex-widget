@@ -14,7 +14,23 @@ const tencentEpisodeSchema = z.object({
   is_trailer: z.string().refine((val) => val !== "1"),
   title: z.string(),
   union_title: z.string().optional(),
+  /** 形如 "2024-10-28 00:00:00" */
+  publish_date: z.string().optional(),
 });
+
+/** 列表里指向另一个章节（或同系列其他季）的条目：没有 vid，带自己的 page_context。 */
+const tencentChapterSchema = z
+  .object({
+    page_context: z.string().min(1),
+    title: z.string(),
+    selected: z.unknown().optional(),
+    vid: z.string().optional(),
+  })
+  .refine((item) => !item.vid);
+
+export type TencentChapter = z.infer<typeof tencentChapterSchema>;
+
+export const isTencentTruthy = (value: unknown) => value === true || value === 1 || value === "true" || value === "1";
 
 export const tencentEpisodeResultSchema = z
   .object({
@@ -23,16 +39,9 @@ export const tencentEpisodeResultSchema = z
         z.object({
           module_datas: z.array(
             z.object({
+              module_params: z.record(z.string(), z.unknown()).optional(),
               item_data_lists: z.object({
-                item_datas: z
-                  .array(
-                    z
-                      .object({
-                        item_params: z.unknown().transform((v) => tencentEpisodeSchema.safeParse(v).data ?? null),
-                      })
-                      .transform((v) => v.item_params ?? null),
-                  )
-                  .transform((v) => compact(v)),
+                item_datas: z.array(z.object({ item_params: z.unknown() })),
               }),
             }),
           ),
@@ -40,7 +49,18 @@ export const tencentEpisodeResultSchema = z
       ),
     }),
   })
-  .transform((v) => v.data.module_list_datas?.[0]?.module_datas?.[0]?.item_data_lists?.item_datas ?? []);
+  .transform((v) => {
+    const mod = v.data.module_list_datas?.[0]?.module_datas?.[0];
+    const params = mod?.item_data_lists.item_datas.map((item) => item.item_params) ?? [];
+    const moduleParams = mod?.module_params ?? {};
+    return {
+      items: compact(params.map((item) => tencentEpisodeSchema.safeParse(item).data ?? null)),
+      chapters: compact(params.map((item) => tencentChapterSchema.safeParse(item).data ?? null)),
+      // 接口给的是字符串 "true" / "false"。
+      hasNext: isTencentTruthy(moduleParams.has_next),
+      nextPageContext: typeof moduleParams.next_page_context === "string" ? moduleParams.next_page_context : "",
+    };
+  });
 
 export const tencentSegmentIndexSchema = z.object({
   segment_index: z.record(
