@@ -122,3 +122,72 @@ describe("iQiyi album episode list", () => {
     expect(rest).toEqual([]);
   });
 });
+
+describe("iQiyi variety air date", () => {
+  // 按奇葩说第4季（专辑 206033301）的 lw 响应裁剪：综艺分组在 source_selector_bk，每期带 publish_date。
+  const issue = (tvId: number, title: string, publishDate: string) => ({
+    qipu_id: tvId,
+    album_order: 0,
+    title,
+    short_display_name: title,
+    content_type: 1,
+    mark_type_show: 0,
+    publish_date: publishDate,
+  });
+  const lwResponse = {
+    status_code: 0,
+    data: {
+      template: {
+        tabs: [
+          {
+            tab_id: "1",
+            tab_title: "选集",
+            blocks: [
+              {
+                bk_id: "source_selector_bk",
+                bk_type: "video_list",
+                data: {
+                  data: [
+                    {
+                      entity_id: 206033301,
+                      videos: [
+                        {
+                          data: [
+                            issue(644208900, "第2期 奋斗城市污染严重走吗", "20170401"),
+                            issue(647571000, "第4期 不给人添麻烦是美德吗", "20170408"),
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  test("综艺分集带上线日期，没有期号时按播出日期挑出那一期", async () => {
+    initializeFetchAdapter({
+      async get<T>(url: string) {
+        if (!url.includes("/lw/base_info")) throw new Error(`Unexpected request: ${url}`);
+        return { data: lwResponse as T, statusCode: 200, headers: {} };
+      },
+      async post<_T>() {
+        throw new Error("Unexpected POST request");
+      },
+    });
+
+    const episodes = await new IqiyiScraper().getEpisodes("entityId=206033301", 9, { airDate: "2017-04-08" });
+
+    expect(episodes).toEqual([
+      expect.objectContaining({
+        episodeId: "entityId=647571000&episodeId=647571000",
+        episodeTitle: "第4期 不给人添麻烦是美德吗",
+        airDate: "2017-04-08",
+      }),
+    ]);
+  });
+});

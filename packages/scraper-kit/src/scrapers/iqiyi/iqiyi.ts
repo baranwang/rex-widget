@@ -263,6 +263,8 @@ export class IqiyiScraper extends BaseScraper<typeof iqiyiIdSchema> {
           episodePart: identity.part,
           episodeEdition: identity.edition,
           ...(isVariety ? { variety: true } : {}),
+          // 只给综艺带日期：电视剧一天两集，按日期会挑出两集。
+          ...(isVariety && ep.airDate ? { airDate: ep.airDate } : {}),
         };
       });
 

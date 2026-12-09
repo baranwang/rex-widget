@@ -25,12 +25,16 @@ const iqiyiEpisodeTabDataVideoSchema = z
     content_type: idLike.optional(),
     /** 平台给的集号 */
     album_order: idLike.optional(),
+    /** 上线日期，形如 "20170401" */
+    publish_date: idLike.optional(),
   })
   .transform((v) => {
     const videoId = v.page_url?.match(/v_(\S+)\.html/)?.[1] ?? "";
+    const date = /^(\d{4})(\d{2})(\d{2})$/.exec(String(v.publish_date ?? ""));
     return {
       ...v,
       videoId,
+      airDate: date ? `${date[1]}-${date[2]}-${date[3]}` : undefined,
       tvId: v.qipu_id === undefined ? undefined : String(v.qipu_id),
     };
   });

@@ -84,6 +84,10 @@ export class BilibiliScraper extends BaseScraper<typeof bilibiliIdSchema> {
         episodePart: identity.part,
         episodeEdition: identity.edition,
         ...(isVariety ? { variety: true } : {}),
+        // 只给综艺带日期：电视剧一天两集，按日期会挑出两集。按北京时间取日期。
+        ...(isVariety && item.pub_time
+          ? { airDate: new Date((item.pub_time + 8 * 3600) * 1000).toISOString().slice(0, 10) }
+          : {}),
       });
       episodeIndex += 1;
     }
