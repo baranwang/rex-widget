@@ -340,7 +340,13 @@ searchDanmu = async (params) => {
   let episodesParams: GetEpisodeParam[] = [];
 
   const doubanMatcher = new DoubanMatcher();
-  const { doubanIds, videoPlatformInfo, tmdbMatch, matches } = await doubanMatcher.getEpisodeParams(params);
+  // 豆瓣出错（超时、非 200、schema 不符）不能连累 MediaRef 已经拿到的结果，当作豆瓣没结果。
+  const { doubanIds, videoPlatformInfo, tmdbMatch, matches } = await doubanMatcher
+    .getEpisodeParams(params)
+    .catch((error): Awaited<ReturnType<DoubanMatcher["getEpisodeParams"]>> => {
+      console.error("Douban lookup failed", error instanceof Error ? error.message : error);
+      return { doubanIds: [], videoPlatformInfo: [] };
+    });
   // MediaRef 命中时只补它没有的平台，而且只用经 TMDB 精确对上的豆瓣条目；按名字搜到的和模糊搜索置信度低，不用。
   const doubanPlatforms = mediaRefHit
     ? (tmdbMatch?.videoPlatformInfo ?? []).filter((item) => !mediaRefProviders.has(item.provider))

@@ -276,6 +276,16 @@ describe("searchDanmu 接入 MediaRef", () => {
     ]);
   });
 
+  test("MediaRef 命中后豆瓣出错，仍返回 MediaRef 的结果", async () => {
+    hitTencent();
+    rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockRejectedValueOnce(new Error("HTTP 503"));
+    rs.spyOn(scraper, "getEpisodes").mockResolvedValueOnce([tencentEpisode]).mockResolvedValue([]);
+
+    const result = await searchS2E3("205", "never");
+
+    expect(result?.animes).toEqual([{ animeId: tencentEpisode.episodeId, animeTitle: "[腾讯视频] 第15集" }]);
+  });
+
   test("MediaRef 命中、豆瓣没有经 TMDB 精确对上的条目时只返回 MediaRef 的结果", async () => {
     hitTencent();
     rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockResolvedValueOnce({
