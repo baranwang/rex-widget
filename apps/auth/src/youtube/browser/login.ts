@@ -138,10 +138,18 @@ async function start(fresh = false) {
   }
 }
 
+// 当前在轮询的码；请求发出去时 inFlight 为真，回到前台时不能再并发换一次令牌，也不能丢掉这次的结果
+let active: { deviceCode: string; interval: number; current: number } | null = null;
+let inFlight = false;
+
 function poll(deviceCode: string, interval: number, current: number, delay = interval) {
+  active = { deviceCode, interval, current };
   timer = window.setTimeout(async () => {
+    inFlight = true;
     try {
       const data = await api<PollResponse>("/device/poll", { deviceCode, callback });
+      // 重新取码后旧请求才回来时，别把新请求的标记清掉
+      if (current === attempt) inFlight = false;
       if (current !== attempt) return;
       if (data.status === "success" && data.redirect) {
         save(null);
@@ -158,6 +166,8 @@ function poll(deviceCode: string, interval: number, current: number, delay = int
       // Google 要求放慢轮询时每次多等 5 秒
       poll(deviceCode, data.status === "slow_down" ? interval + 5000 : interval, current);
     } catch (err) {
+      // 重新取码后旧请求才回来时，别把新请求的标记清掉
+      if (current === attempt) inFlight = false;
       if (current !== attempt) return;
       show("error", "网络出了点问题");
       setStatus(errorMessage(err), true);
@@ -182,12 +192,19 @@ copyButton.addEventListener("click", async () => {
 
 byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.detail.waitUntil(start(true)));
 
-// 从 Google 页面返回：页面可能是从缓存里恢复的（计时器已停），或者只是切回前台，都立刻接着查
+// 从 Google 页面返回：页面可能是从缓存里恢复的，或者只是切回前台。接着用同一个码立刻查一次；正在查就等它回来
+function pollNow() {
+  if (!active || inFlight || wrap.dataset.state !== "ready") return;
+  clearTimeout(timer);
+  setStatus("正在确认授权状态…", false, true);
+  poll(active.deviceCode, active.interval, active.current, 0);
+}
+
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) start();
+  if (event.persisted) pollNow();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && wrap.dataset.state === "ready") start();
+  if (!document.hidden) pollNow();
 });
 
 start();
