@@ -65,11 +65,15 @@ export async function createDeviceLogin(env: Env): Promise<DeviceLogin> {
   if (typeof body.device_code !== "string" || typeof body.user_code !== "string") {
     throw new YoutubeLoginError("获取登录代码失败", errorOf(body) || undefined);
   }
+  // Google 的授权页认 user_code 参数并自动填好代码，链接和二维码都用这个地址，省得用户手输
+  const verificationUrl = new URL(
+    typeof body.verification_url === "string" ? body.verification_url : "https://www.google.com/device",
+  );
+  verificationUrl.searchParams.set("user_code", body.user_code);
   return {
     deviceCode: body.device_code,
     userCode: body.user_code,
-    verificationUrl:
-      typeof body.verification_url === "string" ? body.verification_url : "https://www.google.com/device",
+    verificationUrl: verificationUrl.href,
     expiresIn: Number(body.expires_in) || 1800,
     interval: Number(body.interval) || 5,
   };

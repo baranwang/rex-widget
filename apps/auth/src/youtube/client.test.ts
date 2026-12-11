@@ -27,6 +27,20 @@ afterEach(() => {
   rs.restoreAllMocks();
 });
 
+test("device login links straight to the prefilled Google page", async () => {
+  mockGoogle(200, {
+    device_code: "AH-1Ng0aBcDeFgHiJkLmNoP",
+    user_code: "ABC-DEF-GHIJ",
+    verification_url: "https://www.google.com/device",
+    expires_in: 1800,
+    interval: 5,
+  });
+  const res = await post("/device", {});
+  const data = (await res.json()) as { verificationUrl: string; svg: string };
+  expect(data.verificationUrl).toBe("https://www.google.com/device?user_code=ABC-DEF-GHIJ");
+  expect(data.svg).toContain("<svg");
+});
+
 test("poll reports pending authorization as waiting", async () => {
   mockGoogle(428, { error: "authorization_pending" });
   const res = await post("/device/poll", { deviceCode, callback });

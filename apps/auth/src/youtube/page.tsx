@@ -43,11 +43,11 @@ const DevicePanel = () => (
       </div>
     </div>
     <p class="qr-tip">
-      用手机扫码，或在任意设备打开{" "}
+      用手机扫码，或点开{" "}
       <a id="verify-link" class="verify-link" href="https://www.google.com/device" target="_blank" rel="noreferrer">
         google.com/device
       </a>
-      ，输入下面的代码并登录 Google 账号
+      ，代码会自动填好；在别的设备手动打开时，输入下面的代码
     </p>
     <p class="user-code" id="user-code">
       ····-····
