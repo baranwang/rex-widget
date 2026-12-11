@@ -1,6 +1,14 @@
 /* 版式和网易云登录页共用，品牌色恰好都是红色 */
 @import "../../netease/browser/login.css";
 
+/* 插件图标自带底色，去掉网易云 logo 的红色渐变底 */
+.logo-img {
+  display: block;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  filter: drop-shadow(0 6px 14px color-mix(in oklab, var(--brand) 35%, transparent));
+}
 /* 二维码、代码和复制按钮放在同一张卡片里 */
 .code-card {
   padding: 20px 16px 16px;

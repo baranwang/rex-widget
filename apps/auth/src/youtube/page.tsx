@@ -1,12 +1,6 @@
 import type { FC } from "hono/jsx";
 import { Link, Script, ViteClient } from "vite-ssr-components/hono";
 
-const PlayIcon = () => (
-  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />
-  </svg>
-);
-
 const LockIcon = () => (
   <svg
     width="13"
@@ -94,9 +88,14 @@ export const LoginPage: FC<{ hasCallback: boolean }> = ({ hasCallback }) => (
     <body>
       <main>
         <header>
-          <div class="logo">
-            <PlayIcon />
-          </div>
+          {/* 和插件 iconurl 用同一张图 */}
+          <img
+            class="logo logo-img"
+            src="https://music.youtube.com/img/favicon_144.png"
+            alt=""
+            width="52"
+            height="52"
+          />
           <h1>登录 YouTube Music</h1>
           <p class="sub">用 Google 设备授权登录，不经手你的密码</p>
         </header>
