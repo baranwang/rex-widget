@@ -15,6 +15,8 @@ const widgetGlobals = [
   "loadSubtitle",
   "search",
   "loadDetail",
+  "loginYoutube",
+  "logoutYoutube",
 ];
 
 for (const name of widgetGlobals) {

@@ -1,4 +1,10 @@
 export const YTM_SITE = "https://music.youtube.com";
+/** apps/auth 统一登录 Worker 上的 YouTube Music 登录页 */
+export const YOUTUBE_LOGIN_URL = "https://rex-auth.baran.wang/youtube";
+/** 登录令牌续期接口：Google client secret 只在 Worker 里 */
+export const YOUTUBE_LOGIN_REFRESH_URL = `${YOUTUBE_LOGIN_URL}/api/refresh`;
+/** access token 剩余不到这么久就提前续期 */
+export const LOGIN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 export const WEB_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";

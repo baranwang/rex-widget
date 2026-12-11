@@ -18,6 +18,10 @@ const KEYS = {
   songMeta: "ytm:songMeta",
   lastPlayed: "ytm:lastPlayed",
   radioSeeds: "ytm:radioSeeds",
+  /** 由 apps/auth 登录页通过 rex://module-kv 直接写入 */
+  loginToken: "ytm:loginToken",
+  /** 续期时发现登录已失效、登录令牌已被清掉 */
+  loginExpired: "ytm:loginExpired",
 } as const;
 
 const MAX_TOKEN_ENTRIES = 60;
@@ -29,6 +33,8 @@ const MAX_RADIO_SEEDS = 12;
 
 export interface RuntimeConfig {
   cookie: string;
+  /** 登录得到的 OAuth access token，优先于 cookie；不落进 ytm:config */
+  accessToken: string;
   language: string;
   audioFormat: AudioFormatPreference;
   playerType: PlayerTypePreference;
@@ -66,7 +72,16 @@ export interface CachedSongMeta {
   peoples?: PersonItem[];
 }
 
-const DEFAULT_CONFIG: RuntimeConfig = {
+export interface LoginToken {
+  accessToken: string;
+  refreshToken: string;
+  /** 毫秒时间戳 */
+  expiresAt: number;
+}
+
+type StoredConfig = Omit<RuntimeConfig, "accessToken">;
+
+const DEFAULT_CONFIG: StoredConfig = {
   cookie: "",
   language: "zh-CN",
   audioFormat: "aac",
@@ -123,8 +138,55 @@ export function normalizePlayerType(value?: string): PlayerTypePreference {
   return "auto";
 }
 
+export function getLoginToken(): LoginToken | null {
+  const token = readStorage<Partial<LoginToken>>(KEYS.loginToken);
+  if (!token || typeof token !== "object" || typeof token.accessToken !== "string" || !token.accessToken) {
+    return null;
+  }
+  return {
+    accessToken: token.accessToken,
+    refreshToken: typeof token.refreshToken === "string" ? token.refreshToken : "",
+    expiresAt: Number(token.expiresAt) || 0,
+  };
+}
+
+export function setLoginToken(token: LoginToken): void {
+  writeStorage(KEYS.loginToken, token);
+}
+
+export function clearLoginToken(): void {
+  removeStorage(KEYS.loginToken);
+  removeStorage(KEYS.loginExpired);
+}
+
+/** 登录已失效：清掉登录令牌，退回手动填写的 Cookie，并记下以便提示重新登录 */
+export function expireLoginToken(): void {
+  removeStorage(KEYS.loginToken);
+  writeStorage(KEYS.loginExpired, true);
+}
+
+/** access token 被拒：保留 refresh token，让下次请求先续期 */
+export function invalidateAccessToken(): void {
+  const token = getLoginToken();
+  if (token) {
+    setLoginToken({ ...token, expiresAt: 0 });
+  }
+}
+
+export function isLoginExpired(): boolean {
+  return readStorage<unknown>(KEYS.loginExpired) === true;
+}
+
+function withLoginToken(config: StoredConfig): RuntimeConfig {
+  return { ...config, accessToken: getLoginToken()?.accessToken ?? "" };
+}
+
 export function getRuntimeConfig(): RuntimeConfig {
-  const stored = readStorage<Partial<RuntimeConfig>>(KEYS.config);
+  return withLoginToken(readStoredConfig());
+}
+
+function readStoredConfig(): StoredConfig {
+  const stored = readStorage<Partial<StoredConfig>>(KEYS.config);
   if (!stored || typeof stored !== "object") {
     return { ...DEFAULT_CONFIG };
   }
@@ -144,11 +206,11 @@ export function syncRuntimeConfig(params?: {
   playerType?: string;
   reportHistory?: string;
 }): RuntimeConfig {
-  const prev = getRuntimeConfig();
+  const prev = readStoredConfig();
   if (!params) {
-    return prev;
+    return withLoginToken(prev);
   }
-  const next: RuntimeConfig = {
+  const next: StoredConfig = {
     cookie: typeof params.cookie === "string" ? params.cookie.trim() : prev.cookie,
     language: typeof params.language === "string" && params.language.trim() ? params.language.trim() : prev.language,
     audioFormat: params.audioFormat !== undefined ? normalizeAudioFormat(params.audioFormat) : prev.audioFormat,
@@ -156,7 +218,7 @@ export function syncRuntimeConfig(params?: {
     reportHistory: params.reportHistory !== undefined ? params.reportHistory === "true" : prev.reportHistory,
   };
   writeStorage(KEYS.config, next);
-  return next;
+  return withLoginToken(next);
 }
 
 export function getCachedVisitorData(now = Date.now()): string {

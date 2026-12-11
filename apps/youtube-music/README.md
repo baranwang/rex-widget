@@ -10,7 +10,7 @@
 ## 功能特性
 
 - **无需登录即可使用**：首页推荐、排行榜、新发行、流派与心情（原生 `musicGenres`）、电台（原生 `musicRadios`）、歌手资料与作品（原生 `musicArtists`）、搜索（歌曲/专辑/歌手/歌单）、专辑与歌单详情、直接音频播放。
-- **可选 Cookie 登录**：填入 `music.youtube.com` 的请求 Cookie（含 `SAPISID` / `__Secure-3PAPISID`）后，自动使用 `SAPISIDHASH` 认证，解锁个人首页推荐、我喜欢的音乐、我的歌单、最近播放以及可选的收听历史记录上报。
+- **可选登录**：在模块设置的「模块操作」里点「登录 YouTube Music」，用 Google 账号授权（设备码，Rex `0.1.0+`），令牌自动续期；也可以手动填入 `music.youtube.com` 的请求 Cookie（含 `SAPISID` / `__Secure-3PAPISID`），使用 `SAPISIDHASH` 认证。登录后优先于 Cookie，解锁个人首页推荐、我喜欢的音乐、我的歌单、最近播放以及可选的收听历史记录上报。
 - **直接音频播放**：主通道沿用 VisionOS 客户端获取无需签名解密的直链音频流，并在失败时自动回退 iOS 客户端；默认优先选择兼容性最佳的 `AAC (M4A)`，也支持在模块设置中切换 `Opus (WebM)`（自动指定 `playerType: "app"` 软解）或最高码率。
 - **同步与纯文本歌词**：通过 Rex 独立字幕入口（`loadSubtitle`）提供 YouTube Music 原生歌词，有时间轴时转为标准 LRC，无时间戳时回退返回纯文本歌词。
 - **多语言支持**：内置简体中文、繁体中文与英文界面词典，并根据 Rex 注入的 `language` 参数向 YouTube Music 请求对应语言目录。
@@ -31,7 +31,13 @@
 https://unpkg.com/@rexnow/youtube-music
 ```
 
+### 可选：登录
+
+在 Rex `0.1.0+` 的模块设置里点「模块操作」→「登录 YouTube Music」，打开的页面会显示一个代码：用手机扫码或在任意设备打开 `google.com/device`，输入代码并授权，完成后自动回到 Rex。「退出登录」只清除本机保存的令牌，要彻底撤销请到 Google 账号的「第三方应用和服务」里移除授权。
+
 ### 可选：配置 Cookie
+
+登录之外的备选方式，旧版 Rex 也能用：
 
 1. 在桌面浏览器登录 [https://music.youtube.com](https://music.youtube.com)，打开开发者工具（`F12` / `Cmd+Option+I`）并切换到 **Network（网络）** 面板，筛选 `browse`（若列表为空，刷新页面或点击左侧「媒体库」）。
 2. 以下两种方式任选其一，粘贴到 Rex 模块设置的「YouTube Music Cookie（可选）」中：

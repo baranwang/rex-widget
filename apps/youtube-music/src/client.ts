@@ -1,4 +1,4 @@
-import { buildAuthHeaders, isYouTubeHostname, parseCookieAuthInput, parseHttpsUrlParts, setQueryParams } from "./auth";
+import { buildAccountAuthHeaders, hasAccountAuth, isYouTubeHostname, parseHttpsUrlParts, setQueryParams } from "./auth";
 import {
   type AudioFormatPreference,
   buildIosProfile,
@@ -6,19 +6,26 @@ import {
   buildWebRemixProfile,
   type InnertubeClientProfile,
   IOS_UA,
+  LOGIN_REFRESH_MARGIN_MS,
   type PlayerTypePreference,
   WEB_UA,
+  YOUTUBE_LOGIN_REFRESH_URL,
   YTM_SITE,
 } from "./constants";
 import { findAll, imageOf, type JsonRecord, secondsOf, textOf, type YtmTrackRef } from "./parser";
 import {
   type CachedAudioStream,
   clearCachedVisitorData,
+  expireLoginToken,
   getCachedStream,
   getCachedVisitorData,
+  getLoginToken,
+  invalidateAccessToken,
+  type LoginToken,
   type RuntimeConfig,
   setCachedStream,
   setCachedVisitorData,
+  setLoginToken,
 } from "./storage";
 
 interface AdaptiveFormat {
@@ -62,14 +69,57 @@ function isHttp401Error(error: unknown): boolean {
   return /^HTTP\s+401\b/i.test(message);
 }
 
+/**
+ * access token 快过期时通过 apps/auth 续期。
+ * refresh token 失效（Worker 返回 401）就清掉登录，退回手动 Cookie；网络等其他错误保留登录，下次再试，
+ * 但 access token 已过期时这次先不带它，免得过期令牌换来 401 把还有效的 refresh token 一起删掉。
+ */
+export async function refreshLoginIfDue(config: RuntimeConfig, now = Date.now()): Promise<RuntimeConfig> {
+  const token = getLoginToken();
+  if (!token || token.expiresAt - LOGIN_REFRESH_MARGIN_MS > now) {
+    return config;
+  }
+  if (!token.refreshToken) {
+    expireLoginToken();
+    return { ...config, accessToken: "" };
+  }
+  try {
+    const response = await Widget.http.request<Partial<LoginToken>>({
+      url: YOUTUBE_LOGIN_REFRESH_URL,
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      data: { refreshToken: token.refreshToken },
+      timeout: 10,
+    });
+    const next = response.data;
+    if (typeof next?.accessToken !== "string" || !next.accessToken) {
+      return config;
+    }
+    setLoginToken({
+      accessToken: next.accessToken,
+      refreshToken: typeof next.refreshToken === "string" && next.refreshToken ? next.refreshToken : token.refreshToken,
+      expiresAt: Number(next.expiresAt) || now + 60 * 60 * 1000,
+    });
+    return { ...config, accessToken: next.accessToken };
+  } catch (error) {
+    if (isHttp401Error(error)) {
+      expireLoginToken();
+      return { ...config, accessToken: "" };
+    }
+    console.warn("refreshing YouTube Music login failed:", error instanceof Error ? error.message : String(error));
+    return token.expiresAt > now ? config : { ...config, accessToken: "" };
+  }
+}
+
 export async function callInnertube<T = JsonRecord>(
   endpoint: string,
   body: Record<string, unknown>,
   config: RuntimeConfig,
   profile: InnertubeClientProfile = buildWebRemixProfile(config.language),
   timeoutSeconds = 20,
+  retriedLogin = false,
 ): Promise<T> {
-  const auth = profile.anonymous ? {} : buildAuthHeaders(config.cookie, YTM_SITE);
+  const auth = profile.anonymous ? {} : buildAccountAuthHeaders(config, YTM_SITE);
   const headers: Record<string, string> = {
     "content-type": "application/json",
     "user-agent": WEB_UA,
@@ -92,8 +142,29 @@ export async function callInnertube<T = JsonRecord>(
     });
     return response.data;
   } catch (error) {
-    if (!profile.anonymous && config.cookie && isHttp401Error(error)) {
-      throw new Error(Widget.i18n("YouTube Music 登录状态已失效，请更新 Cookie"));
+    if (!profile.anonymous && isHttp401Error(error)) {
+      if (config.accessToken) {
+        // access token 被拒不代表 refresh token 失效：作废它、续期后重试一次，由续期结果决定是否清掉登录
+        if (!retriedLogin) {
+          invalidateAccessToken();
+          const refreshed = await refreshLoginIfDue(config);
+          if (refreshed.accessToken && refreshed.accessToken !== config.accessToken) {
+            return callInnertube<T>(endpoint, body, refreshed, profile, timeoutSeconds, true);
+          }
+          if (getLoginToken()) {
+            throw new Error(Widget.i18n("YouTube Music 登录续期失败，请稍后重试"));
+          }
+        } else {
+          // 刚续期的令牌也被拒：这个登录用不了，退回 Cookie
+          expireLoginToken();
+        }
+        throw new Error(
+          Widget.i18n("YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录"),
+        );
+      }
+      if (config.cookie) {
+        throw new Error(Widget.i18n("YouTube Music 登录状态已失效，请更新 Cookie"));
+      }
     }
     throw error;
   }
@@ -300,7 +371,7 @@ function playbackNonce(): string {
 }
 
 export async function reportPlaybackHistory(videoId: string, config: RuntimeConfig): Promise<void> {
-  if (!config.reportHistory || !parseCookieAuthInput(config.cookie).hasSapisid) {
+  if (!config.reportHistory || !hasAccountAuth(config)) {
     return;
   }
   try {
@@ -330,7 +401,7 @@ export async function reportPlaybackHistory(videoId: string, config: RuntimeConf
       headers: {
         "user-agent": WEB_UA,
         referer: `${YTM_SITE}/`,
-        ...buildAuthHeaders(config.cookie, parsed.origin),
+        ...buildAccountAuthHeaders(config, parsed.origin),
       },
       timeout: 8,
       decodable: false,

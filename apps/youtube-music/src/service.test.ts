@@ -121,6 +121,12 @@ function makeArtistRow(artistId: string, name: string, subscribers = "1M subscri
   };
 }
 
+function storedRefreshToken(): unknown {
+  const raw = Widget.storage.get<unknown>("ytm:loginToken");
+  const token = typeof raw === "string" ? JSON.parse(raw) : raw;
+  return (token as { refreshToken?: unknown } | null)?.refreshToken;
+}
+
 function mockWidgetHttp(handler: HttpMockHandler) {
   return rs.spyOn(Widget.http, "request").mockImplementation(async (options) => {
     expect(options.body).toBeUndefined();
@@ -745,5 +751,99 @@ describe("Rex YouTube Music widget", () => {
       title: "Next Recommended Song",
       duration: 225,
     });
+  });
+
+  test("login token takes priority over the cookie, refreshes before expiry, and logs out", async () => {
+    expect(WidgetMetadata.globalActions?.map((a) => a.functionName)).toEqual(["loginYoutube", "logoutYoutube"]);
+    await expect(logoutYoutube({} as never)).resolves.toMatchObject({
+      message: expect.stringMatching(/没有登录|Not signed in/),
+    });
+
+    Widget.storage.set(
+      "ytm:loginToken",
+      JSON.stringify({ accessToken: "ya29.old", refreshToken: "1//refresh", expiresAt: Date.now() + 60_000 }),
+    );
+    const seen: Array<{ url: string; authorization?: string; cookie?: string }> = [];
+    mockWidgetHttp((options) => {
+      seen.push({ url: options.url, authorization: options.headers?.authorization, cookie: options.headers?.cookie });
+      if (options.url.endsWith("/youtube/api/refresh")) {
+        expect(options.data).toEqual({ refreshToken: "1//refresh" });
+        return { accessToken: "ya29.new", refreshToken: "1//refresh", expiresAt: Date.now() + 3_600_000 };
+      }
+      return { sectionListRenderer: { contents: [] } };
+    });
+
+    await loadLibrary({ tab: "playlists", page: "1", cookie: "SAPISID=manual_sid" } as LoadLibraryParams);
+    expect(seen[0]?.url).toBe("https://rex-auth.baran.wang/youtube/api/refresh");
+    expect(seen[1]?.authorization).toBe("Bearer ya29.new");
+    expect(seen[1]?.cookie).toBeUndefined();
+
+    // 已续期，不再重复续期
+    await loadLibrary({ tab: "playlists", page: "1" } as LoadLibraryParams);
+    expect(seen.filter((r) => r.url.endsWith("/api/refresh"))).toHaveLength(1);
+
+    await expect(logoutYoutube({} as never)).resolves.toMatchObject({ refresh: true });
+    expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
+    await loadLibrary({ tab: "playlists", page: "1" } as LoadLibraryParams);
+    expect(seen[seen.length - 1]?.authorization).toMatch(/^SAPISIDHASH /);
+  });
+
+  test("an invalid refresh token drops the login and asks to sign in again", async () => {
+    Widget.storage.set(
+      "ytm:loginToken",
+      JSON.stringify({ accessToken: "ya29.old", refreshToken: "1//revoked", expiresAt: Date.now() - 1000 }),
+    );
+    mockWidgetHttp((options) => {
+      if (options.url.endsWith("/youtube/api/refresh")) {
+        throw new Error("HTTP 401: unauthorized");
+      }
+      throw new Error(`Unexpected request: ${options.url}`);
+    });
+
+    await expect(loadLibrary({ tab: "liked", page: "1", cookie: "" } as LoadLibraryParams)).rejects.toThrow(
+      /重新登录|sign in again/,
+    );
+    expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
+  });
+
+  test("a failed renewal keeps the login and does not send the expired token", async () => {
+    Widget.storage.set(
+      "ytm:loginToken",
+      JSON.stringify({ accessToken: "ya29.old", refreshToken: "1//valid", expiresAt: Date.now() - 1000 }),
+    );
+    const seen: Array<string | undefined> = [];
+    mockWidgetHttp((options) => {
+      if (options.url.endsWith("/youtube/api/refresh")) {
+        throw new Error("HTTP 502: bad gateway");
+      }
+      seen.push(options.headers?.authorization);
+      return { sectionListRenderer: { contents: [] } };
+    });
+
+    await loadLibrary({ tab: "playlists", page: "1", cookie: "SAPISID=manual_sid" } as LoadLibraryParams);
+    expect(seen[0]).toMatch(/^SAPISIDHASH /);
+    expect(storedRefreshToken()).toBe("1//valid");
+  });
+
+  test("a rejected access token is renewed and the request retried once", async () => {
+    Widget.storage.set(
+      "ytm:loginToken",
+      JSON.stringify({ accessToken: "ya29.revoked", refreshToken: "1//valid", expiresAt: Date.now() + 3_600_000 }),
+    );
+    const seen: Array<string | undefined> = [];
+    mockWidgetHttp((options) => {
+      if (options.url.endsWith("/youtube/api/refresh")) {
+        return { accessToken: "ya29.fresh", expiresAt: Date.now() + 3_600_000 };
+      }
+      seen.push(options.headers?.authorization);
+      if (options.headers?.authorization === "Bearer ya29.revoked") {
+        throw new Error("HTTP 401: unauthorized");
+      }
+      return { sectionListRenderer: { contents: [] } };
+    });
+
+    await loadLibrary({ tab: "playlists", page: "1" } as LoadLibraryParams);
+    expect(seen).toEqual(["Bearer ya29.revoked", "Bearer ya29.fresh"]);
+    expect(storedRefreshToken()).toBe("1//valid");
   });
 });

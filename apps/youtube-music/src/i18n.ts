@@ -4,8 +4,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
       "YouTube Music plugin supporting Home, Charts, New Releases, Genres, Radio, Artists, Search, Albums, Playlists, and direct audio playback",
     语言: "Language",
     "YouTube Music Cookie（可选）": "YouTube Music Cookie (Optional)",
-    "可选。粘贴 music.youtube.com 请求的完整 Cookie 头（或直接粘贴 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值；不填可直接使用公开曲库。":
-      "Optional. Paste the full Cookie request header from music.youtube.com (or paste Copy as cURL from a browse request in DevTools Network), not a single SAPISID value; leave empty for public browsing.",
+    "可选。推荐在「模块操作」里点「登录 YouTube Music」用 Google 账号授权，登录后优先于这里填写的 Cookie；也可粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。不登录可直接使用公开曲库。":
+      "Optional. Use “Log in to YouTube Music” under Module Actions to authorize with your Google account; a signed-in session takes priority over the Cookie here. You can also paste the full Cookie request header from music.youtube.com (or Copy as cURL from a browse request in DevTools Network), not a single SAPISID value. Without signing in you get the public catalog.",
     音频格式偏好: "Audio Format",
     "AAC (M4A) 兼容系统播放器与软解；Opus (WebM) 码率更高，默认通过软件解码播放":
       "AAC (M4A) works with both system and app players; Opus (WebM) offers higher bitrate via app decoder.",
@@ -17,10 +17,10 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "系统播放器 (system)": "System Player (system)",
     "软件解码 (app)": "App Decoder (app)",
     上报收听历史: "Report Listening History",
-    "填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
-      "When Cookie is set, report played tracks to YouTube Music history to improve recommendations.",
+    "登录或填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
+      "When signed in or a Cookie is set, report played tracks to YouTube Music history to improve recommendations.",
     关闭: "Off",
-    "开启（需配置 Cookie）": "On (Requires Cookie)",
+    "开启（需登录或配置 Cookie）": "On (Requires Sign-in or Cookie)",
     首页推荐: "Home",
     个性化推荐与热门音乐: "Recommendations and featured music",
     筛选: "Filter",
@@ -55,7 +55,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     资料: "Profile",
     相似歌手: "Similar Artists",
     我的音乐库: "My Library",
-    "喜欢的音乐、个人歌单与最近播放（需配置 Cookie）": "Liked songs, playlists, and history (Requires Cookie)",
+    "喜欢的音乐、个人歌单与最近播放（需登录或配置 Cookie）":
+      "Liked songs, playlists, and history (Requires Sign-in or Cookie)",
     我喜欢的音乐: "Liked Songs",
     我的歌单: "My Playlists",
     最近播放: "Recently Played",
@@ -65,10 +66,17 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "全部（音乐混合）": "All (Mixed Music)",
     个性电台: "Personal Radio",
     根据你最近听过的音乐持续推荐相似曲目: "Songs like what you played recently",
-    "请在模块设置中填写 YouTube Music Cookie 后查看个人音乐库":
-      "Please set your YouTube Music Cookie in module settings to access My Library",
+    "请在模块设置的「模块操作」里点「登录 YouTube Music」，或填写 YouTube Music Cookie 后查看个人音乐库":
+      "Use “Log in to YouTube Music” under Module Actions, or set your YouTube Music Cookie, to access My Library",
     "Cookie 格式不完整：请粘贴完整的 Cookie 请求头（含 SID 与 SAPISID），或直接粘贴 Network 面板中 browse 请求的 Copy as cURL，不能只填单个 SAPISID 值":
       "Incomplete Cookie: paste the full Cookie request header (including SID and SAPISID) or Copy as cURL from a browse request in DevTools Network, not a single SAPISID value",
+    "登录 YouTube Music": "Log in to YouTube Music",
+    退出登录: "Log Out",
+    "当前没有登录 YouTube Music": "Not signed in to YouTube Music",
+    已退出登录: "Logged out",
+    "YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录":
+      "Your YouTube Music sign-in has expired; use “Log in to YouTube Music” under Module Actions to sign in again",
+    "YouTube Music 登录续期失败，请稍后重试": "Couldn't renew your YouTube Music sign-in; please try again later",
     "YouTube Music 登录状态已失效，请更新 Cookie": "Your YouTube Music session has expired; please update your Cookie",
     无法识别的详情链接: "Unrecognized detail link",
     "YouTube 未返回有效的访问标识 (visitorData)": "YouTube returned no visitorData ID",
@@ -83,8 +91,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
       "YouTube Music 音樂插件，支援首頁推薦、排行榜、新發行、流派、電台、歌手、搜尋、專輯、歌單與直接音訊播放",
     语言: "語言",
     "YouTube Music Cookie（可选）": "YouTube Music Cookie（選填）",
-    "可选。粘贴 music.youtube.com 请求的完整 Cookie 头（或直接粘贴 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值；不填可直接使用公开曲库。":
-      "選填。貼上 music.youtube.com 請求的完整 Cookie 標頭（或直接貼上 Network 面板中 browse 請求的 Copy as cURL），不要只填單一 SAPISID 值；不填可直接使用公開曲庫。",
+    "可选。推荐在「模块操作」里点「登录 YouTube Music」用 Google 账号授权，登录后优先于这里填写的 Cookie；也可粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。不登录可直接使用公开曲库。":
+      "選填。建議在「模組操作」裡點「登入 YouTube Music」用 Google 帳號授權，登入後優先於這裡填寫的 Cookie；也可貼上 music.youtube.com 請求的完整 Cookie 標頭（或 Network 面板中 browse 請求的 Copy as cURL），不要只填單一 SAPISID 值。不登入可直接使用公開曲庫。",
     音频格式偏好: "音訊格式偏好",
     "AAC (M4A) 兼容系统播放器与软解；Opus (WebM) 码率更高，默认通过软件解码播放":
       "AAC (M4A) 相容系統播放器與軟解；Opus (WebM) 碼率更高，預設透過軟體解碼播放",
@@ -96,10 +104,10 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "系统播放器 (system)": "系統播放器 (system)",
     "软件解码 (app)": "軟體解碼 (app)",
     上报收听历史: "上報收聽紀錄",
-    "填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
-      "填寫 Cookie 後，播放歌曲時上報至 YouTube Music 歷史紀錄以改善推薦",
+    "登录或填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
+      "登入或填寫 Cookie 後，播放歌曲時上報至 YouTube Music 歷史紀錄以改善推薦",
     关闭: "關閉",
-    "开启（需配置 Cookie）": "開啟（需設定 Cookie）",
+    "开启（需登录或配置 Cookie）": "開啟（需登入或設定 Cookie）",
     首页推荐: "首頁推薦",
     个性化推荐与热门音乐: "個人化推薦與熱門音樂",
     筛选: "篩選",
@@ -134,7 +142,7 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     资料: "資料",
     相似歌手: "相似歌手",
     我的音乐库: "我的音樂庫",
-    "喜欢的音乐、个人歌单与最近播放（需配置 Cookie）": "喜歡的音樂、個人歌單與最近播放（需設定 Cookie）",
+    "喜欢的音乐、个人歌单与最近播放（需登录或配置 Cookie）": "喜歡的音樂、個人歌單與最近播放（需登入或設定 Cookie）",
     我喜欢的音乐: "我喜歡的音樂",
     我的歌单: "我的歌單",
     最近播放: "最近播放",
@@ -144,10 +152,17 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "全部（音乐混合）": "全部（音樂混合）",
     个性电台: "個性電台",
     根据你最近听过的音乐持续推荐相似曲目: "根據你最近聽過的音樂持續推薦相似曲目",
-    "请在模块设置中填写 YouTube Music Cookie 后查看个人音乐库":
-      "請在模組設定中填寫 YouTube Music Cookie 後查看個人音樂庫",
+    "请在模块设置的「模块操作」里点「登录 YouTube Music」，或填写 YouTube Music Cookie 后查看个人音乐库":
+      "請在模組設定的「模組操作」裡點「登入 YouTube Music」，或填寫 YouTube Music Cookie 後查看個人音樂庫",
     "Cookie 格式不完整：请粘贴完整的 Cookie 请求头（含 SID 与 SAPISID），或直接粘贴 Network 面板中 browse 请求的 Copy as cURL，不能只填单个 SAPISID 值":
       "Cookie 格式不完整：請貼上完整的 Cookie 請求標頭（含 SID 與 SAPISID），或直接貼上 Network 面板中 browse 請求的 Copy as cURL，不能只填單一 SAPISID 值",
+    "登录 YouTube Music": "登入 YouTube Music",
+    退出登录: "登出",
+    "当前没有登录 YouTube Music": "目前沒有登入 YouTube Music",
+    已退出登录: "已登出",
+    "YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录":
+      "YouTube Music 登入已失效，請在模組設定的「模組操作」裡點「登入 YouTube Music」重新登入",
+    "YouTube Music 登录续期失败，请稍后重试": "YouTube Music 登入續期失敗，請稍後重試",
     "YouTube Music 登录状态已失效，请更新 Cookie": "YouTube Music 登入狀態已失效，請更新 Cookie",
     无法识别的详情链接: "無法識別的詳情連結",
     "YouTube 未返回有效的访问标识 (visitorData)": "YouTube 未回傳有效的存取識別 (visitorData)",

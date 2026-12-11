@@ -1,4 +1,5 @@
 import { YTM_SITE } from "./constants";
+import type { RuntimeConfig } from "./storage";
 
 /**
  * Pure-JS UTF-8 encoder (Rex's JS runtime does not guarantee TextEncoder).
@@ -253,6 +254,25 @@ export function buildAuthHeaders(
     "x-goog-authuser": parsed.authUser,
     ...(parsed.pageId ? { "x-goog-pageid": parsed.pageId } : {}),
   };
+}
+
+type AccountAuth = Pick<RuntimeConfig, "cookie" | "accessToken">;
+
+/** 已登录，或填了带 SAPISID 的 Cookie */
+export function hasAccountAuth(config: AccountAuth): boolean {
+  return Boolean(config.accessToken) || parseCookieAuthInput(config.cookie).hasSapisid;
+}
+
+/** 登录令牌优先于手动填写的 Cookie */
+export function buildAccountAuthHeaders(
+  config: AccountAuth,
+  origin = YTM_SITE,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): Record<string, string> {
+  if (config.accessToken) {
+    return { authorization: `Bearer ${config.accessToken}`, "x-goog-request-time": String(nowSeconds) };
+  }
+  return buildAuthHeaders(config.cookie, origin, nowSeconds);
 }
 
 export function parseHttpsUrlParts(url: string): { origin: string; hostname: string } | null {

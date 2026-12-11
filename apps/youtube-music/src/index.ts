@@ -1,3 +1,4 @@
+import { YOUTUBE_LOGIN_URL } from "./constants";
 import { WIDGET_I18N } from "./i18n";
 import { handleSubtitle } from "./lyrics";
 import {
@@ -11,6 +12,7 @@ import {
   handleRadios,
   handleSearch,
 } from "./service";
+import { clearLoginToken, getLoginToken } from "./storage";
 
 const widgetVersion = (() => {
   if (process.env.NODE_ENV === "production") {
@@ -45,7 +47,7 @@ WidgetMetadata = {
       name: "cookie",
       title: "YouTube Music Cookie（可选）",
       description:
-        "可选。粘贴 music.youtube.com 请求的完整 Cookie 头（或直接粘贴 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值；不填可直接使用公开曲库。",
+        "可选。推荐在「模块操作」里点「登录 YouTube Music」用 Google 账号授权，登录后优先于这里填写的 Cookie；也可粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。不登录可直接使用公开曲库。",
       type: "input",
       value: "",
     },
@@ -75,14 +77,18 @@ WidgetMetadata = {
     {
       name: "reportHistory",
       title: "上报收听历史",
-      description: "填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐",
+      description: "登录或填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐",
       type: "enumeration",
       value: "false",
       enumOptions: [
         { title: "关闭", value: "false" },
-        { title: "开启（需配置 Cookie）", value: "true" },
+        { title: "开启（需登录或配置 Cookie）", value: "true" },
       ],
     },
+  ],
+  globalActions: [
+    { id: "login", title: "登录 YouTube Music", functionName: "loginYoutube" },
+    { id: "logout", title: "退出登录", functionName: "logoutYoutube" },
   ],
   modules: [
     {
@@ -275,7 +281,7 @@ WidgetMetadata = {
     {
       id: "library",
       title: "我的音乐库",
-      subtitle: "喜欢的音乐、个人歌单与最近播放（需配置 Cookie）",
+      subtitle: "喜欢的音乐、个人歌单与最近播放（需登录或配置 Cookie）",
       type: "video",
       functionName: "loadLibrary",
       cacheDuration: 120,
@@ -333,6 +339,18 @@ WidgetMetadata = {
       },
     ],
   },
+};
+
+loginYoutube = async () => {
+  await Widget.openWebView({ url: YOUTUBE_LOGIN_URL, title: Widget.i18n("登录 YouTube Music") });
+};
+
+logoutYoutube = async () => {
+  if (!getLoginToken()) {
+    return { message: Widget.i18n("当前没有登录 YouTube Music") };
+  }
+  clearLoginToken();
+  return { message: Widget.i18n("已退出登录"), refresh: true };
 };
 
 loadHome = async (params) => handleHome(params);
