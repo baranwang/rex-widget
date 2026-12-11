@@ -165,6 +165,14 @@ export function expireLoginToken(): void {
   writeStorage(KEYS.loginExpired, true);
 }
 
+/** access token 被拒：保留 refresh token，让下次请求先续期 */
+export function invalidateAccessToken(): void {
+  const token = getLoginToken();
+  if (token) {
+    setLoginToken({ ...token, expiresAt: 0 });
+  }
+}
+
 export function isLoginExpired(): boolean {
   return readStorage<unknown>(KEYS.loginExpired) === true;
 }

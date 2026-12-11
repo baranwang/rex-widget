@@ -76,6 +76,7 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     已退出登录: "Logged out",
     "YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录":
       "Your YouTube Music sign-in has expired; use “Log in to YouTube Music” under Module Actions to sign in again",
+    "YouTube Music 登录续期失败，请稍后重试": "Couldn't renew your YouTube Music sign-in; please try again later",
     "YouTube Music 登录状态已失效，请更新 Cookie": "Your YouTube Music session has expired; please update your Cookie",
     无法识别的详情链接: "Unrecognized detail link",
     "YouTube 未返回有效的访问标识 (visitorData)": "YouTube returned no visitorData ID",
@@ -161,6 +162,7 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     已退出登录: "已登出",
     "YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录":
       "YouTube Music 登入已失效，請在模組設定的「模組操作」裡點「登入 YouTube Music」重新登入",
+    "YouTube Music 登录续期失败，请稍后重试": "YouTube Music 登入續期失敗，請稍後重試",
     "YouTube Music 登录状态已失效，请更新 Cookie": "YouTube Music 登入狀態已失效，請更新 Cookie",
     无法识别的详情链接: "無法識別的詳情連結",
     "YouTube 未返回有效的访问标识 (visitorData)": "YouTube 未回傳有效的存取識別 (visitorData)",
