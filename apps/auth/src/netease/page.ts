@@ -169,6 +169,8 @@ const $ = (id) => document.getElementById(id);
 const tabs = $("tabs");
 const qrWrap = $("qr-wrap");
 let pollTimer = 0;
+// 每次开始或停止扫码都换一个序号；已发出的请求取消不了，回来时序号对不上就丢弃
+let qrAttempt = 0;
 
 function setStatus(el, text, isError) {
   el.textContent = text;
@@ -198,33 +200,43 @@ function qrState(state, message) {
   if (message) $("qr-message").textContent = message;
 }
 
-async function startQr() {
+function stopQr() {
+  qrAttempt++;
   clearTimeout(pollTimer);
+}
+
+async function startQr() {
+  stopQr();
+  const attempt = qrAttempt;
   qrState("loading");
   setStatus($("qr-status"), "");
   try {
     const { key, svg } = await api("/qr", { method: "POST" });
+    if (attempt !== qrAttempt) return;
     $("qr-image").innerHTML = svg;
     qrState("ready");
-    poll(key);
+    poll(key, attempt);
   } catch (err) {
+    if (attempt !== qrAttempt) return;
     qrState("error", "二维码加载失败");
     setStatus($("qr-status"), err.message, true);
   }
 }
 
-function poll(key) {
+function poll(key, attempt) {
   pollTimer = setTimeout(async () => {
     try {
       const data = await api("/qr/" + encodeURIComponent(key) + "?callback=" + encodeURIComponent(callback));
+      if (attempt !== qrAttempt) return;
       if (data.status === "success") return finish(data.redirect, $("qr-status"));
       if (data.status === "expired") return qrState("expired", "二维码已过期");
       if (data.status === "scanned") {
         qrState("scanned");
         $("qr-nickname").textContent = data.nickname ? data.nickname + "，" : "";
       }
-      poll(key);
+      poll(key, attempt);
     } catch (err) {
+      if (attempt !== qrAttempt) return;
       qrState("error", "网络出了点问题");
       setStatus($("qr-status"), err.message, true);
     }
@@ -288,7 +300,7 @@ $("sms-form").addEventListener("submit", (event) => {
 // ---- 切换登录方式 ----
 tabs.addEventListener("valuechange", (event) => {
   if (event.detail.value === "qr") startQr();
-  else clearTimeout(pollTimer);
+  else stopQr();
 });
 if (tabs.getAttribute("default-value") === "qr") startQr();
 `;
