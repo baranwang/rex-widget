@@ -13,6 +13,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     退出登录: "Log Out",
     当前没有通过扫码或验证码登录: "Not signed in by QR code or SMS code",
     已退出登录: "Logged out",
+    "网易云登录已过期，请在模块设置的「模块操作」里点「登录网易云音乐」重新登录":
+      'NetEase Cloud Music login has expired. Tap "Log in to NetEase Cloud Music" under Module Actions in the module settings to log in again',
     音质偏好: "Audio Quality",
     "无损与 SVIP 高解析音质需要黑胶 VIP / SVIP Cookie，FLAC 在自动模式下优先使用软件解码":
       "Lossless and SVIP Hi-Res tiers require VIP / SVIP Cookie; standalone FLAC automatically prefers software decoder in Auto mode.",
@@ -220,6 +222,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     退出登录: "登出",
     当前没有通过扫码或验证码登录: "目前沒有透過掃碼或驗證碼登入",
     已退出登录: "已登出",
+    "网易云登录已过期，请在模块设置的「模块操作」里点「登录网易云音乐」重新登录":
+      "網易雲登入已過期，請在模組設定的「模組操作」裡點「登入網易雲音樂」重新登入",
     音质偏好: "音質偏好",
     "无损与 SVIP 高解析音质需要黑胶 VIP / SVIP Cookie，FLAC 在自动模式下优先使用软件解码":
       "無損與 SVIP 高解析音質需要黑膠 VIP / SVIP Cookie，FLAC 在自動模式下優先使用軟體解碼",
