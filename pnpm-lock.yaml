@@ -199,6 +199,12 @@ importers:
 
   apps/auth:
     dependencies:
+      '@ui-sdk/core':
+        specifier: 0.1.0-beta.24
+        version: 0.1.0-beta.24
+      '@ui-sdk/web':
+        specifier: 0.1.0-beta.24
+        version: 0.1.0-beta.24(@ui-sdk/core@0.1.0-beta.24)
       hono:
         specifier: ^5.0.1
         version: 5.0.1
@@ -1693,6 +1699,14 @@ packages:
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
+
+  '@ui-sdk/core@0.1.0-beta.24':
+    resolution: {integrity: sha512-TuWtM1As1YzkciHUqEgdNho7KbhPYa23LDHAHZTc+Yo+epnKhEYP9EHJxHJaBc0DNqzkAueF+cnNnWSebCIKTQ==}
+
+  '@ui-sdk/web@0.1.0-beta.24':
+    resolution: {integrity: sha512-xP2LkmX+xFFJ/RutTKvtl5lVGIDo/EVg9Jtt2xpGakeiwk2iGJPwic2YWf8ZpTlSfQnKUvf1jeEs6gRPTuAmAA==}
+    peerDependencies:
+      '@ui-sdk/core': ^0.1.0-beta.24
 
   abort-controller@3.0.0:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
@@ -3678,6 +3692,12 @@ snapshots:
 
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
+
+  '@ui-sdk/core@0.1.0-beta.24': {}
+
+  '@ui-sdk/web@0.1.0-beta.24(@ui-sdk/core@0.1.0-beta.24)':
+    dependencies:
+      '@ui-sdk/core': 0.1.0-beta.24
 
   abort-controller@3.0.0:
     dependencies:
