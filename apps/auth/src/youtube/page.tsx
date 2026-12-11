@@ -70,7 +70,7 @@ const DevicePanel = () => (
     <ol class="steps">
       <li>另一台设备扫码；只有这台手机就点上面的按钮，代码已经填好</li>
       <li>登录 Google 账号，允许访问 YouTube</li>
-      <li>回到这一页，Rex 会自动完成登录</li>
+      <li>回到 Rex 的这一页，会自动完成登录</li>
     </ol>
   </>
 );

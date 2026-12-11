@@ -203,10 +203,30 @@ function poll(deviceCode: string, interval: number, current: number, delay = int
   }, delay);
 }
 
-verifyLink.addEventListener("click", () => {
+// iOS 17+ 认 x-safari-https://，能让 Rex 之外的 Safari 打开 Google 页面，这一页留在 WebView 里继续查授权
+const isIOS =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+verifyLink.addEventListener("click", (event) => {
   if (wrap.dataset.state !== "ready") return;
   opened = true;
   setWaiting();
+  if (!isIOS) return;
+  event.preventDefault();
+  const url = verifyLink.href;
+  // 后台时计时器会暂停，回到前台才触发；所以记下是否离开过，而不是只看触发那一刻在不在前台
+  let left = false;
+  const markLeft = () => {
+    if (document.hidden) left = true;
+  };
+  document.addEventListener("visibilitychange", markLeft);
+  location.href = url.replace(/^https:/, "x-safari-https:");
+  // 跳到 Safari 时 Rex 会退到后台；1.5 秒后页面还在前台，说明 Rex 没把这个链接交给系统，退回在当前页打开
+  setTimeout(() => {
+    document.removeEventListener("visibilitychange", markLeft);
+    if (!left && !document.hidden) location.href = url;
+  }, 1500);
 });
 
 copyButton.addEventListener("click", async () => {
