@@ -33,6 +33,9 @@ const verifyLink = byId<HTMLAnchorElement>("verify-link");
 const status = byId("qr-status");
 const copyButton = byId<HTMLButtonElement>("copy-code");
 const copyLabel = byId("copy-label");
+const verifyLabel = byId("verify-label");
+// 点过打开按钮（或从 Google 页面回来）后，等待状态直接显示在按钮上；没点过就是在另一台设备扫码，状态写在按钮下面
+let opened = false;
 let timer = 0;
 // 每次重新获取都换一个序号；已发出的请求取消不了，回来时序号对不上就丢弃
 let attempt = 0;
@@ -58,13 +61,32 @@ function waitingText() {
   return `等待授权 · 剩余 ${pad(Math.floor(left / 60))}:${pad(left % 60)}`;
 }
 
+function say(text: string, countdown = false) {
+  if (opened) {
+    setStatus("");
+    verifyLink.toggleAttribute("data-pending", true);
+    verifyLabel.textContent = text;
+  } else {
+    setStatus(text, false, true);
+  }
+  if (countdown) (opened ? verifyLink : status).dataset.countdown = "";
+  else delete verifyLink.dataset.countdown;
+}
+
 function setWaiting() {
-  setStatus(waitingText(), false, true);
-  status.dataset.countdown = "";
+  say(waitingText(), true);
+}
+
+function resetButton() {
+  opened = false;
+  verifyLink.removeAttribute("data-pending");
+  delete verifyLink.dataset.countdown;
+  verifyLabel.textContent = "打开 google.com/device";
 }
 
 setInterval(() => {
-  if (status.dataset.countdown !== undefined) status.textContent = waitingText();
+  if (verifyLink.dataset.countdown !== undefined) verifyLabel.textContent = waitingText();
+  else if (status.dataset.countdown !== undefined) status.textContent = waitingText();
 }, 1000);
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -115,6 +137,10 @@ async function start(fresh = false) {
   if (!saved) {
     show("loading");
     copyButton.disabled = true;
+    resetButton();
+  } else {
+    // 有存下来的码说明是从 Google 页面回来的
+    opened = true;
   }
   setStatus("");
   try {
@@ -127,7 +153,7 @@ async function start(fresh = false) {
     copyButton.disabled = false;
     verifyLink.href = login.verificationUrl;
     show("ready");
-    if (saved) setStatus("正在确认授权状态…", false, true);
+    if (saved) say("正在确认授权状态…");
     else setWaiting();
     // 恢复的码可能已经授权过了，立刻查一次
     poll(login.deviceCode, login.interval * 1000, current, saved ? 0 : login.interval * 1000);
@@ -153,12 +179,13 @@ function poll(deviceCode: string, interval: number, current: number, delay = int
       if (current !== attempt) return;
       if (data.status === "success" && data.redirect) {
         save(null);
-        setStatus("登录成功，正在返回 Rex…", false, true);
+        say("登录成功，正在返回 Rex…");
         location.href = data.redirect;
         return;
       }
       if (data.status === "expired" || data.status === "denied") {
         save(null);
+        resetButton();
         setStatus("");
         return show("expired", data.status === "expired" ? "登录代码已过期" : "已拒绝授权");
       }
@@ -169,11 +196,18 @@ function poll(deviceCode: string, interval: number, current: number, delay = int
       // 重新取码后旧请求才回来时，别把新请求的标记清掉
       if (current === attempt) inFlight = false;
       if (current !== attempt) return;
+      resetButton();
       show("error", "网络出了点问题");
       setStatus(errorMessage(err), true);
     }
   }, delay);
 }
+
+verifyLink.addEventListener("click", () => {
+  if (wrap.dataset.state !== "ready") return;
+  opened = true;
+  setWaiting();
+});
 
 copyButton.addEventListener("click", async () => {
   const code = userCode.textContent ?? "";
@@ -196,7 +230,8 @@ byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.
 function pollNow() {
   if (!active || inFlight || wrap.dataset.state !== "ready") return;
   clearTimeout(timer);
-  setStatus("正在确认授权状态…", false, true);
+  opened = true;
+  say("正在确认授权状态…");
   poll(active.deviceCode, active.interval, active.current, 0);
 }
 
