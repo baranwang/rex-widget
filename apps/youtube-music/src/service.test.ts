@@ -753,7 +753,7 @@ describe("Rex YouTube Music widget", () => {
     });
   });
 
-  test("login token takes priority over the cookie, refreshes before expiry, and logs out", async () => {
+  test("the manual cookie keeps the web API; a login token alone goes to the TV client and logs out", async () => {
     expect(WidgetMetadata.globalActions?.map((a) => a.functionName)).toEqual(["loginYoutube", "logoutYoutube"]);
     await expect(logoutYoutube({} as never)).resolves.toMatchObject({
       message: expect.stringMatching(/没有登录|Not signed in/),
@@ -763,28 +763,56 @@ describe("Rex YouTube Music widget", () => {
       "ytm:loginToken",
       JSON.stringify({ accessToken: "ya29.old", refreshToken: "1//refresh", expiresAt: Date.now() + 60_000 }),
     );
-    const seen: Array<{ url: string; authorization?: string; cookie?: string }> = [];
+    const seen: Array<{ url: string; authorization?: string; cookie?: string; client?: string }> = [];
     mockWidgetHttp((options) => {
-      seen.push({ url: options.url, authorization: options.headers?.authorization, cookie: options.headers?.cookie });
+      const data = options.data as { context?: { client?: { clientName?: string } } } | undefined;
+      seen.push({
+        url: options.url,
+        authorization: options.headers?.authorization,
+        cookie: options.headers?.cookie,
+        client: data?.context?.client?.clientName,
+      });
       if (options.url.endsWith("/youtube/api/refresh")) {
         expect(options.data).toEqual({ refreshToken: "1//refresh" });
         return { accessToken: "ya29.new", refreshToken: "1//refresh", expiresAt: Date.now() + 3_600_000 };
       }
+      if (data?.context?.client?.clientName === "TVHTML5") {
+        return {
+          contents: {
+            tvBrowseRenderer: {
+              content: {
+                tileRenderer: {
+                  metadata: { tileMetadataRenderer: { title: { simpleText: "My Mix" } } },
+                  onSelectCommand: { browseEndpoint: { browseId: "VLPLmine" } },
+                },
+              },
+            },
+          },
+        };
+      }
       return { sectionListRenderer: { contents: [] } };
     });
 
+    // 手动填的 Cookie 照旧：网页版接口 + SAPISIDHASH，不带令牌
     await loadLibrary({ tab: "playlists", page: "1", cookie: "SAPISID=manual_sid" } as LoadLibraryParams);
     expect(seen[0]?.url).toBe("https://rex-auth.baran.wang/youtube/api/refresh");
-    expect(seen[1]?.authorization).toBe("Bearer ya29.new");
-    expect(seen[1]?.cookie).toBeUndefined();
+    expect(seen[1]?.authorization).toMatch(/^SAPISIDHASH /);
+    expect(seen[1]?.client).toBe("WEB_REMIX");
 
-    // 已续期，不再重复续期
-    await loadLibrary({ tab: "playlists", page: "1" } as LoadLibraryParams);
+    // 只有登录令牌：改走电视版接口，已续期不再重复续期
+    const playlists = await loadLibrary({ tab: "playlists", page: "1", cookie: "" } as LoadLibraryParams);
+    expect(seen[2]).toMatchObject({ authorization: "Bearer ya29.new", client: "TVHTML5" });
+    expect(seen[2]?.cookie).toBeUndefined();
+    expect(playlists.map((p) => p.title)).toEqual(["My Mix"]);
     expect(seen.filter((r) => r.url.endsWith("/api/refresh"))).toHaveLength(1);
+
+    // 公开内容永远不带令牌，网页版带令牌会被 YouTube Music 拒为 400
+    await Promise.resolve(loadCharts({ page: "1" } as never)).catch(() => undefined);
+    expect(seen.slice(3).every((r) => !r.authorization)).toBe(true);
 
     await expect(logoutYoutube({} as never)).resolves.toMatchObject({ refresh: true });
     expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
-    await loadLibrary({ tab: "playlists", page: "1" } as LoadLibraryParams);
+    await loadLibrary({ tab: "playlists", page: "1", cookie: "SAPISID=manual_sid" } as LoadLibraryParams);
     expect(seen[seen.length - 1]?.authorization).toMatch(/^SAPISIDHASH /);
   });
 

@@ -38,6 +38,8 @@ export interface InnertubeClientProfile {
   client: Record<string, unknown>;
   headers?: Record<string, string>;
   anonymous?: boolean;
+  /** 带网页登录拿到的 OAuth 令牌；目前只有电视版客户端认这个令牌 */
+  loginToken?: boolean;
 }
 
 export function buildWebClientVersion(now = new Date()): string {
@@ -95,6 +97,21 @@ export function buildAndroidMusicProfile(anonymous = false): InnertubeClientProf
       "user-agent": ANDROID_MUSIC_UA,
     },
     ...(anonymous ? { anonymous: true } : {}),
+  };
+}
+
+export const TV_UA = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
+
+/** 电视版客户端：YouTube TV 的 OAuth 令牌只在这里有效，网页 / 安卓 / iOS 版带它都返回 400 */
+export function buildTvProfile(language?: string): InnertubeClientProfile {
+  return {
+    client: {
+      clientName: "TVHTML5",
+      clientVersion: "7.20250101.00.00",
+      hl: normalizeYouTubeLanguage(language),
+    },
+    headers: { "user-agent": TV_UA },
+    loginToken: true,
   };
 }
 

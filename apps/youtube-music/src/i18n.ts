@@ -4,8 +4,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
       "YouTube Music plugin supporting Home, Charts, New Releases, Genres, Radio, Artists, Search, Albums, Playlists, and direct audio playback",
     语言: "Language",
     "YouTube Music Cookie（可选）": "YouTube Music Cookie (Optional)",
-    "可选。推荐在「模块操作」里点「登录 YouTube Music」用 Google 账号授权，登录后优先于这里填写的 Cookie；也可粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。不登录可直接使用公开曲库。":
-      "Optional. Use “Log in to YouTube Music” under Module Actions to authorize with your Google account; a signed-in session takes priority over the Cookie here. You can also paste the full Cookie request header from music.youtube.com (or Copy as cURL from a browse request in DevTools Network), not a single SAPISID value. Without signing in you get the public catalog.",
+    "可选。填了就优先用 Cookie，能用个人首页推荐、关注的歌手和收听历史上报；粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。只想看音乐库和歌单，也可以在「模块操作」里点「登录 YouTube Music」。不登录可直接使用公开曲库。":
+      "Optional. When set, the Cookie takes priority and unlocks your personal home feed, followed artists and listening history reporting. Paste the full Cookie request header from music.youtube.com (or Copy as cURL from a browse request in DevTools Network), not a single SAPISID value. If you only need your library and playlists, you can use “Log in to YouTube Music” under Module Actions instead. Without signing in you get the public catalog.",
     音频格式偏好: "Audio Format",
     "AAC (M4A) 兼容系统播放器与软解；Opus (WebM) 码率更高，默认通过软件解码播放":
       "AAC (M4A) works with both system and app players; Opus (WebM) offers higher bitrate via app decoder.",
@@ -17,8 +17,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "系统播放器 (system)": "System Player (system)",
     "软件解码 (app)": "App Decoder (app)",
     上报收听历史: "Report Listening History",
-    "登录或填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
-      "When signed in or a Cookie is set, report played tracks to YouTube Music history to improve recommendations.",
+    "填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
+      "When a Cookie is set, report played tracks to YouTube Music history to improve recommendations.",
     关闭: "Off",
     "开启（需登录或配置 Cookie）": "On (Requires Sign-in or Cookie)",
     首页推荐: "Home",
@@ -91,8 +91,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
       "YouTube Music 音樂插件，支援首頁推薦、排行榜、新發行、流派、電台、歌手、搜尋、專輯、歌單與直接音訊播放",
     语言: "語言",
     "YouTube Music Cookie（可选）": "YouTube Music Cookie（選填）",
-    "可选。推荐在「模块操作」里点「登录 YouTube Music」用 Google 账号授权，登录后优先于这里填写的 Cookie；也可粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。不登录可直接使用公开曲库。":
-      "選填。建議在「模組操作」裡點「登入 YouTube Music」用 Google 帳號授權，登入後優先於這裡填寫的 Cookie；也可貼上 music.youtube.com 請求的完整 Cookie 標頭（或 Network 面板中 browse 請求的 Copy as cURL），不要只填單一 SAPISID 值。不登入可直接使用公開曲庫。",
+    "可选。填了就优先用 Cookie，能用个人首页推荐、关注的歌手和收听历史上报；粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。只想看音乐库和歌单，也可以在「模块操作」里点「登录 YouTube Music」。不登录可直接使用公开曲库。":
+      "選填。填了就優先使用 Cookie，可用個人首頁推薦、關注的歌手和收聽紀錄上報；貼上 music.youtube.com 請求的完整 Cookie 標頭（或 Network 面板中 browse 請求的 Copy as cURL），不要只填單一 SAPISID 值。只想看音樂庫和播放清單，也可以在「模組操作」裡點「登入 YouTube Music」。不登入可直接使用公開曲庫。",
     音频格式偏好: "音訊格式偏好",
     "AAC (M4A) 兼容系统播放器与软解；Opus (WebM) 码率更高，默认通过软件解码播放":
       "AAC (M4A) 相容系統播放器與軟解；Opus (WebM) 碼率更高，預設透過軟體解碼播放",
@@ -104,8 +104,8 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "系统播放器 (system)": "系統播放器 (system)",
     "软件解码 (app)": "軟體解碼 (app)",
     上报收听历史: "上報收聽紀錄",
-    "登录或填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
-      "登入或填寫 Cookie 後，播放歌曲時上報至 YouTube Music 歷史紀錄以改善推薦",
+    "填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐":
+      "填寫 Cookie 後，播放歌曲時上報至 YouTube Music 歷史紀錄以改善推薦",
     关闭: "關閉",
     "开启（需登录或配置 Cookie）": "開啟（需登入或設定 Cookie）",
     首页推荐: "首頁推薦",
