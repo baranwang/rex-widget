@@ -80,7 +80,9 @@
   font-weight: 650;
 }
 a.btn-primary {
+  margin-top: 16px;
   text-decoration: none;
+  font-variant-numeric: tabular-nums;
 }
 /* 轮询中给个转圈，离开再回来时一眼能看出在确认授权 */
 .status[data-pending] {
@@ -103,6 +105,8 @@ a.btn-primary {
 @media (max-width: 420px) {
   body {
     padding-top: 3vh;
+    /* Rex 的 WebView 底部有悬浮工具栏，留出空间别让内容压在下面 */
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
   .qr-wrap {
     width: 184px;
