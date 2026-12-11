@@ -47,7 +47,7 @@ WidgetMetadata = {
       name: "cookie",
       title: "YouTube Music Cookie（可选）",
       description:
-        "可选。推荐在「模块操作」里点「登录 YouTube Music」用 Google 账号授权，登录后优先于这里填写的 Cookie；也可粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。不登录可直接使用公开曲库。",
+        "可选。填了就优先用 Cookie，能用个人首页推荐、关注的歌手和收听历史上报；粘贴 music.youtube.com 请求的完整 Cookie 头（或 Network 面板中 browse 请求的 Copy as cURL），不要只填单个 SAPISID 值。只想看音乐库和歌单，也可以在「模块操作」里点「登录 YouTube Music」。不登录可直接使用公开曲库。",
       type: "input",
       value: "",
     },
@@ -77,7 +77,7 @@ WidgetMetadata = {
     {
       name: "reportHistory",
       title: "上报收听历史",
-      description: "登录或填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐",
+      description: "填写 Cookie 后，播放歌曲时上报至 YouTube Music 历史记录以改善推荐",
       type: "enumeration",
       value: "false",
       enumOptions: [

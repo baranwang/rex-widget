@@ -14,6 +14,7 @@ import {
   toRexArtist,
   toRexPlaylist,
   toRexSong,
+  tvTilesOf,
 } from "./parser";
 
 describe("parser primitives", () => {
@@ -376,5 +377,53 @@ describe("YouTube Music node parsers and Rex mappers", () => {
       },
     });
     expect(sections[0]?.tracks[0]?.id).toBe("track_3");
+  });
+});
+
+test("tvTilesOf reads songs, playlists and the continuation from the TV client", () => {
+  const answer = {
+    contents: {
+      playlistVideoListRenderer: {
+        contents: [
+          {
+            tileRenderer: {
+              header: {
+                tileHeaderRenderer: {
+                  thumbnail: { thumbnails: [{ url: "https://i.ytimg.com/vi/oIv_Y2RPQ_A/hqdefault.jpg" }] },
+                  thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: "3:22" } } }],
+                },
+              },
+              metadata: {
+                tileMetadataRenderer: {
+                  title: { runs: [{ text: "Man I Need" }] },
+                  lines: [{ lineRenderer: { items: [{ lineItemRenderer: { text: { simpleText: "Olivia Dean" } } }] } }],
+                },
+              },
+              onSelectCommand: { watchEndpoint: { videoId: "oIv_Y2RPQ_A" } },
+            },
+          },
+          {
+            tileRenderer: {
+              metadata: { tileMetadataRenderer: { title: { simpleText: "Road Trip" } } },
+              onSelectCommand: { browseEndpoint: { browseId: "VLPLroad" } },
+            },
+          },
+        ],
+        continuations: [{ nextContinuationData: { continuation: "next-page" } }],
+      },
+    },
+  };
+  expect(tvTilesOf(answer)).toEqual({
+    tracks: [
+      {
+        id: "oIv_Y2RPQ_A",
+        name: "Man I Need",
+        artists: [{ id: "", name: "Olivia Dean" }],
+        duration: 202,
+        imageUrl: "https://i.ytimg.com/vi/oIv_Y2RPQ_A/hqdefault.jpg",
+      },
+    ],
+    playlists: [{ id: "PLroad", name: "Road Trip" }],
+    token: "next-page",
   });
 });

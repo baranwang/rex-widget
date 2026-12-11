@@ -258,18 +258,20 @@ export function buildAuthHeaders(
 
 type AccountAuth = Pick<RuntimeConfig, "cookie" | "accessToken">;
 
-/** 已登录，或填了带 SAPISID 的 Cookie */
+/** 填了带 SAPISID 的 Cookie：网页版接口的账号鉴权只认 Cookie，登录令牌只能走电视版接口 */
 export function hasAccountAuth(config: AccountAuth): boolean {
-  return Boolean(config.accessToken) || parseCookieAuthInput(config.cookie).hasSapisid;
+  return parseCookieAuthInput(config.cookie).hasSapisid;
 }
 
-/** 登录令牌优先于手动填写的 Cookie */
+/** 电视版客户端用登录令牌，其余客户端只用手动填写的 Cookie */
 export function buildAccountAuthHeaders(
   config: AccountAuth,
+  useLoginToken: boolean,
   origin = YTM_SITE,
   nowSeconds = Math.floor(Date.now() / 1000),
 ): Record<string, string> {
-  if (config.accessToken) {
+  if (useLoginToken) {
+    if (!config.accessToken) return {};
     return { authorization: `Bearer ${config.accessToken}`, "x-goog-request-time": String(nowSeconds) };
   }
   return buildAuthHeaders(config.cookie, origin, nowSeconds);

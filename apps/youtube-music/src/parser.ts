@@ -706,3 +706,32 @@ export function dedupeVideoItems(items: VideoItem[]): VideoItem[] {
   }
   return out;
 }
+
+/** 电视版接口（TVHTML5）的磁贴列表：歌曲、歌单都是 tileRenderer，翻页令牌在 nextContinuationData 里 */
+export function tvTilesOf(answer: unknown): { tracks: YtmTrackRef[]; playlists: YtmPlaylistRef[]; token: string } {
+  const tracks: YtmTrackRef[] = [];
+  const playlists: YtmPlaylistRef[] = [];
+  for (const tile of findAll<JsonRecord>(answer, "tileRenderer")) {
+    const command = (tile.onSelectCommand || {}) as JsonRecord;
+    const meta = (findOne<JsonRecord>(tile.metadata, "tileMetadataRenderer") || {}) as JsonRecord;
+    const header = (findOne<JsonRecord>(tile.header, "tileHeaderRenderer") || {}) as JsonRecord;
+    const name = textOf(meta.title);
+    const imageUrl = imageOf(header.thumbnail);
+    const firstLine = textOf(findOne(meta.lines, "lineItemRenderer")?.text);
+    const watch = command.watchEndpoint as JsonRecord | undefined;
+    const browseId = String((command.browseEndpoint as JsonRecord | undefined)?.browseId || "");
+    if (typeof watch?.videoId === "string" && name) {
+      tracks.push({
+        id: watch.videoId,
+        name,
+        artists: firstLine ? [{ id: "", name: firstLine }] : [],
+        duration: secondsOf(textOf(findOne(header.thumbnailOverlays, "thumbnailOverlayTimeStatusRenderer")?.text)),
+        ...(imageUrl ? { imageUrl } : {}),
+      });
+    } else if (browseId.startsWith("VL") && name) {
+      playlists.push({ id: browseId.slice(2), name, ...(imageUrl ? { imageUrl } : {}) });
+    }
+  }
+  const next = findOne<JsonRecord>(answer, "nextContinuationData");
+  return { tracks, playlists, token: typeof next?.continuation === "string" ? next.continuation : "" };
+}

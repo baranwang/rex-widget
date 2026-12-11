@@ -2,6 +2,7 @@ import { buildAccountAuthHeaders, hasAccountAuth, isYouTubeHostname, parseHttpsU
 import {
   type AudioFormatPreference,
   buildIosProfile,
+  buildTvProfile,
   buildVisionOsProfile,
   buildWebRemixProfile,
   type InnertubeClientProfile,
@@ -119,7 +120,7 @@ export async function callInnertube<T = JsonRecord>(
   timeoutSeconds = 20,
   retriedLogin = false,
 ): Promise<T> {
-  const auth = profile.anonymous ? {} : buildAccountAuthHeaders(config, YTM_SITE);
+  const auth = profile.anonymous ? {} : buildAccountAuthHeaders(config, Boolean(profile.loginToken), YTM_SITE);
   const headers: Record<string, string> = {
     "content-type": "application/json",
     "user-agent": WEB_UA,
@@ -143,7 +144,7 @@ export async function callInnertube<T = JsonRecord>(
     return response.data;
   } catch (error) {
     if (!profile.anonymous && isHttp401Error(error)) {
-      if (config.accessToken) {
+      if (profile.loginToken && config.accessToken) {
         // access token 被拒不代表 refresh token 失效：作废它、续期后重试一次，由续期结果决定是否清掉登录
         if (!retriedLogin) {
           invalidateAccessToken();
@@ -180,6 +181,14 @@ export function browseById(
 
 export function browseContinuation(continuation: string, config: RuntimeConfig): Promise<JsonRecord> {
   return callInnertube("browse", { continuation }, config);
+}
+
+/** 用登录令牌走电视版接口；body 传 browseId 或 continuation */
+export function browseTv(
+  body: { browseId: string } | { continuation: string },
+  config: RuntimeConfig,
+): Promise<JsonRecord> {
+  return callInnertube("browse", body, config, buildTvProfile(config.language));
 }
 
 export async function enrichTrackDurations(tracks: YtmTrackRef[], config: RuntimeConfig): Promise<YtmTrackRef[]> {
@@ -401,7 +410,7 @@ export async function reportPlaybackHistory(videoId: string, config: RuntimeConf
       headers: {
         "user-agent": WEB_UA,
         referer: `${YTM_SITE}/`,
-        ...buildAccountAuthHeaders(config, parsed.origin),
+        ...buildAccountAuthHeaders(config, false, parsed.origin),
       },
       timeout: 8,
       decodable: false,

@@ -2,6 +2,7 @@ import { hasAccountAuth, parseCookieAuthInput } from "./auth";
 import {
   browseById,
   browseContinuation,
+  browseTv,
   callInnertube,
   enrichTrackDurations,
   refreshLoginIfDue,
@@ -45,6 +46,7 @@ import {
   toRexPeoples,
   toRexPlaylist,
   toRexSong,
+  tvTilesOf,
   type YtmAlbumRef,
   type YtmArtistRef,
   type YtmPlaylistRef,
@@ -624,7 +626,9 @@ export async function handleLibrary(
   params: CommonGlobalParams & PaginationParams & { tab?: string },
 ): Promise<VideoItem[]> {
   const config = await loadConfig(params);
-  if (!config.accessToken) {
+  // 手动填写的 Cookie 照旧走网页版接口；只有登录令牌时改走电视版接口
+  const useLoginToken = !hasAccountAuth(config) && Boolean(config.accessToken);
+  if (!useLoginToken) {
     if (!config.cookie) {
       throw new Error(
         Widget.i18n(
@@ -646,6 +650,9 @@ export async function handleLibrary(
 
   const tab = (params.tab || "liked") as "liked" | "playlists" | "history";
   const page = parsePage(params.page);
+  if (useLoginToken) {
+    return handleTvLibrary(tab, page, params, config);
+  }
 
   if (tab === "playlists") {
     const answer = await browseById("FEmusic_liked_playlists", config);
@@ -684,6 +691,68 @@ export async function handleLibrary(
   const rexItems = dedupeVideoItems(tracks.map(toRexSong));
   cacheSongMetaList(rexItems);
   return rexItems;
+}
+
+async function handleTvLibrary(
+  tab: "liked" | "playlists" | "history",
+  page: number,
+  params: PaginationParams,
+  config: RuntimeConfig,
+): Promise<VideoItem[]> {
+  if (tab === "playlists") {
+    const { playlists } = tvTilesOf(await browseTv({ browseId: "FEmusic_liked_playlists" }, config));
+    const items = playlists.filter((pl) => pl.id !== "LM" && pl.id !== "SE").map(toRexPlaylist);
+    return sliceByPage(dedupeVideoItems(items), params);
+  }
+  if (tab === "history") {
+    const { tracks } = tvTilesOf(await browseTv({ browseId: "FEmusic_history" }, config));
+    const items = dedupeVideoItems(tracks.map(toRexSong));
+    cacheSongMetaList(items);
+    return sliceByPage(items, params);
+  }
+  const scope = `library:liked:tv:${config.language}`;
+  let answer: JsonRecord;
+  if (page === 1) {
+    answer = await browseTv({ browseId: "VLLM" }, config);
+  } else {
+    const token = getContinuationToken(scope, page);
+    if (!token) {
+      return [];
+    }
+    answer = await browseTv({ continuation: token }, config);
+  }
+  const { tracks, token } = tvTilesOf(answer);
+  if (token) {
+    setContinuationToken(scope, page + 1, token);
+  }
+  const items = dedupeVideoItems(tracks.map(toRexSong));
+  cacheSongMetaList(items);
+  return items;
+}
+
+/** 只有登录令牌时，私人歌单（含「赞过的音乐」）要用电视版接口读 */
+async function loadTvPlaylistDetail(plainId: string, config: RuntimeConfig): Promise<VideoItem> {
+  const answer = await browseTv({ browseId: `VL${plainId}` }, config);
+  const meta = findOne<JsonRecord>(answer, "entityMetadataRenderer") || {};
+  const title = textOf(meta.title) || plainId;
+  let { tracks, token } = tvTilesOf(answer);
+  for (let i = 1; token && i < MAX_PLAYLIST_CONTINUATION_PAGES; i++) {
+    const next = tvTilesOf(await browseTv({ continuation: token }, config));
+    tracks = tracks.concat(next.tracks);
+    token = next.token;
+  }
+  const rexTracks = tracks.map(toRexSong);
+  cacheSongMetaList(rexTracks);
+  const cover = tracks[0]?.imageUrl;
+  return {
+    id: plainId,
+    type: "url",
+    mediaType: "playlist",
+    link: playlistLink(plainId),
+    title,
+    ...(cover ? { posterPath: cover, coverUrl: cover } : {}),
+    tracks: rexTracks,
+  };
 }
 
 export async function handleSearch(
@@ -915,6 +984,25 @@ async function loadAlbumDetail(browseId: string, config: RuntimeConfig): Promise
 
 async function loadPlaylistDetail(playlistId: string, config: RuntimeConfig): Promise<VideoItem> {
   const plainId = plainPlaylistId(playlistId);
+  // 只有登录令牌时，网页版是匿名请求，读不到私人歌单：「赞过的音乐」直接走电视版，其他歌单网页版读不到再换电视版
+  const canUseTv = !hasAccountAuth(config) && Boolean(config.accessToken);
+  if (canUseTv && plainId === "LM") {
+    return loadTvPlaylistDetail(plainId, config);
+  }
+  try {
+    const detail = await loadWebPlaylistDetail(plainId, config);
+    if (!canUseTv || detail.tracks?.length) {
+      return detail;
+    }
+  } catch (error) {
+    if (!canUseTv) {
+      throw error;
+    }
+  }
+  return loadTvPlaylistDetail(plainId, config);
+}
+
+async function loadWebPlaylistDetail(plainId: string, config: RuntimeConfig): Promise<VideoItem> {
   const answer = await browseById(`VL${plainId}`, config);
   const header = headerOf(answer);
   const title = textOf(header.title) || plainId;
