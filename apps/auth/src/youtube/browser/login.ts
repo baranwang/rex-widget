@@ -31,6 +31,8 @@ const message = byId("qr-message");
 const userCode = byId("user-code");
 const verifyLink = byId<HTMLAnchorElement>("verify-link");
 const status = byId("qr-status");
+const copyButton = byId<HTMLButtonElement>("copy-code");
+const copyLabel = byId("copy-label");
 let timer = 0;
 // 每次重新获取都换一个序号；已发出的请求取消不了，回来时序号对不上就丢弃
 let attempt = 0;
@@ -40,10 +42,30 @@ function show(state: QrState, text?: string) {
   if (text) message.textContent = text;
 }
 
-function setStatus(text: string, isError = false) {
+function setStatus(text: string, isError = false, pending = false) {
+  delete status.dataset.countdown;
   status.textContent = text;
   status.toggleAttribute("data-error", isError);
+  status.toggleAttribute("data-pending", pending);
 }
+
+// 代码的过期时间，等待时倒数给用户看
+let deadline = 0;
+
+function waitingText() {
+  const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `等待授权 · 剩余 ${pad(Math.floor(left / 60))}:${pad(left % 60)}`;
+}
+
+function setWaiting() {
+  setStatus(waitingText(), false, true);
+  status.dataset.countdown = "";
+}
+
+setInterval(() => {
+  if (status.dataset.countdown !== undefined) status.textContent = waitingText();
+}, 1000);
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/youtube/api${path}`, {
@@ -60,20 +82,55 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function start() {
+// Rex 的 WebView 里点开 Google 授权页会离开这一页：把设备码存下来，返回时接着轮询同一个码，而不是重新取一个
+const STORE_KEY = "ytm-device-login";
+
+interface SavedLogin extends DeviceResponse {
+  expiresAt: number;
+}
+
+function loadSaved(): SavedLogin | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null") as SavedLogin | null;
+    return saved && saved.expiresAt - 10_000 > Date.now() ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function save(login: SavedLogin | null) {
+  try {
+    if (login) sessionStorage.setItem(STORE_KEY, JSON.stringify(login));
+    else sessionStorage.removeItem(STORE_KEY);
+  } catch {
+    // 存不了就退回每次打开都取新码
+  }
+}
+
+async function start(fresh = false) {
   attempt++;
   clearTimeout(timer);
   const current = attempt;
-  show("loading");
+  const saved = fresh ? null : loadSaved();
+  if (!saved) {
+    show("loading");
+    copyButton.disabled = true;
+  }
   setStatus("");
   try {
-    const login = await api<DeviceResponse>("/device");
+    const login = saved ?? { ...(await api<DeviceResponse>("/device")), expiresAt: 0 };
     if (current !== attempt) return;
+    deadline = saved ? saved.expiresAt : Date.now() + login.expiresIn * 1000;
+    if (!saved) save({ ...login, expiresAt: deadline });
     image.innerHTML = login.svg;
     userCode.textContent = login.userCode;
+    copyButton.disabled = false;
     verifyLink.href = login.verificationUrl;
     show("ready");
-    poll(login.deviceCode, login.interval * 1000, current);
+    if (saved) setStatus("正在确认授权状态…", false, true);
+    else setWaiting();
+    // 恢复的码可能已经授权过了，立刻查一次
+    poll(login.deviceCode, login.interval * 1000, current, saved ? 0 : login.interval * 1000);
   } catch (err) {
     if (current !== attempt) return;
     show("error", "登录代码获取失败");
@@ -81,28 +138,73 @@ async function start() {
   }
 }
 
-function poll(deviceCode: string, interval: number, current: number) {
+// 当前在轮询的码；请求发出去时 inFlight 为真，回到前台时不能再并发换一次令牌，也不能丢掉这次的结果
+let active: { deviceCode: string; interval: number; current: number } | null = null;
+let inFlight = false;
+
+function poll(deviceCode: string, interval: number, current: number, delay = interval) {
+  active = { deviceCode, interval, current };
   timer = window.setTimeout(async () => {
+    inFlight = true;
     try {
       const data = await api<PollResponse>("/device/poll", { deviceCode, callback });
+      // 重新取码后旧请求才回来时，别把新请求的标记清掉
+      if (current === attempt) inFlight = false;
       if (current !== attempt) return;
       if (data.status === "success" && data.redirect) {
-        setStatus("登录成功，正在返回 Rex…");
+        save(null);
+        setStatus("登录成功，正在返回 Rex…", false, true);
         location.href = data.redirect;
         return;
       }
-      if (data.status === "expired") return show("expired", "登录代码已过期");
-      if (data.status === "denied") return show("expired", "已拒绝授权");
+      if (data.status === "expired" || data.status === "denied") {
+        save(null);
+        setStatus("");
+        return show("expired", data.status === "expired" ? "登录代码已过期" : "已拒绝授权");
+      }
+      setWaiting();
       // Google 要求放慢轮询时每次多等 5 秒
       poll(deviceCode, data.status === "slow_down" ? interval + 5000 : interval, current);
     } catch (err) {
+      // 重新取码后旧请求才回来时，别把新请求的标记清掉
+      if (current === attempt) inFlight = false;
       if (current !== attempt) return;
       show("error", "网络出了点问题");
       setStatus(errorMessage(err), true);
     }
-  }, interval);
+  }, delay);
 }
 
-byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.detail.waitUntil(start()));
+copyButton.addEventListener("click", async () => {
+  const code = userCode.textContent ?? "";
+  try {
+    await navigator.clipboard.writeText(code);
+    copyLabel.textContent = "已复制";
+  } catch {
+    // WebView 不给剪贴板权限时，选中代码让用户长按复制
+    getSelection()?.selectAllChildren(userCode);
+    copyLabel.textContent = "长按复制";
+  }
+  setTimeout(() => {
+    copyLabel.textContent = "复制";
+  }, 1500);
+});
+
+byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.detail.waitUntil(start(true)));
+
+// 从 Google 页面返回：页面可能是从缓存里恢复的，或者只是切回前台。接着用同一个码立刻查一次；正在查就等它回来
+function pollNow() {
+  if (!active || inFlight || wrap.dataset.state !== "ready") return;
+  clearTimeout(timer);
+  setStatus("正在确认授权状态…", false, true);
+  poll(active.deviceCode, active.interval, active.current, 0);
+}
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) pollNow();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) pollNow();
+});
 
 start();
