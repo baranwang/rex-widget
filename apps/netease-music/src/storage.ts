@@ -18,6 +18,10 @@ const KEYS = {
   songMeta: "ncm:songMeta",
   genreCovers: "ncm:genreCovers",
   artistAvatars: "ncm:artistAvatars",
+  /** 由 apps/auth 登录页通过 rex://module-kv 直接写入 */
+  loginCookie: "ncm:loginCookie",
+  /** 上次生效的 Cookie，用来在登录 / 退出 / 改 Cookie 后清掉账号和音频缓存 */
+  activeCookie: "ncm:activeCookie",
 } as const;
 
 const MAX_STREAM_ENTRIES = 50;
@@ -118,7 +122,26 @@ export function normalizePlayerType(value?: string): PlayerTypePreference {
   return "auto";
 }
 
+/** 扫码 / 验证码登录写入的 Cookie 优先于手动填写的 Cookie */
+function withLoginCookie(config: RuntimeConfig): RuntimeConfig {
+  const login = readStorage<string>(KEYS.loginCookie);
+  return typeof login === "string" && login.trim() ? { ...config, cookie: login.trim() } : config;
+}
+
+export function hasLoginCookie(): boolean {
+  const login = readStorage<string>(KEYS.loginCookie);
+  return typeof login === "string" && login.trim() !== "";
+}
+
+export function clearLoginCookie(): void {
+  removeStorage(KEYS.loginCookie);
+}
+
 export function getRuntimeConfig(): RuntimeConfig {
+  return withLoginCookie(readStoredConfig());
+}
+
+function readStoredConfig(): RuntimeConfig {
   const stored = readStorage<Partial<RuntimeConfig>>(KEYS.config);
   if (!stored || typeof stored !== "object") {
     return { ...DEFAULT_CONFIG };
@@ -139,9 +162,9 @@ export function syncRuntimeConfig(params?: {
   playerType?: string;
   reportHistory?: string;
 }): RuntimeConfig {
-  const prev = getRuntimeConfig();
+  const prev = readStoredConfig();
   if (!params) {
-    return prev;
+    return withLoginCookie(prev);
   }
   const next: RuntimeConfig = {
     cookie: typeof params.cookie === "string" ? params.cookie.trim() : prev.cookie,
@@ -150,12 +173,15 @@ export function syncRuntimeConfig(params?: {
     playerType: params.playerType !== undefined ? normalizePlayerType(params.playerType) : prev.playerType,
     reportHistory: params.reportHistory !== undefined ? params.reportHistory === "true" : prev.reportHistory,
   };
-  if (next.cookie !== prev.cookie) {
+  writeStorage(KEYS.config, next);
+  const effective = withLoginCookie(next);
+  const active = readStorage<unknown>(KEYS.activeCookie);
+  if (active === null || String(active) !== effective.cookie) {
     removeStorage(KEYS.account);
     removeStorage(KEYS.streams);
+    writeStorage(KEYS.activeCookie, effective.cookie);
   }
-  writeStorage(KEYS.config, next);
-  return next;
+  return effective;
 }
 
 export function getOrCreateDeviceId(): string {

@@ -5,9 +5,11 @@ minimumReleaseAgeExclude:
   - "@rexnow/libs"
   - "@rexnow/rslib-plugin"
   - "@media-ref/client@1.0.0"
+  - hono@5.0.1
 allowBuilds:
   "@google/genai": false
   core-js: false
   esbuild: true
+  workerd: true
   protobufjs: false
   simple-git-hooks: true

@@ -1,3 +1,4 @@
+import { NETEASE_LOGIN_URL } from "./constants";
 import { WIDGET_I18N } from "./i18n";
 import {
   handleArtists,
@@ -13,6 +14,7 @@ import {
   handleSearch,
   handleSubtitle,
 } from "./service";
+import { clearLoginCookie, hasLoginCookie } from "./storage";
 
 const widgetVersion = (() => {
   if (process.env.NODE_ENV === "production") {
@@ -43,7 +45,7 @@ WidgetMetadata = {
       name: "cookie",
       title: "网易云音乐 Cookie（可选）",
       description:
-        "可选。支持直接粘贴 MUSIC_U 值、完整 Cookie 请求头或 Copy as cURL；不填可直接使用公开曲库与免费歌曲，填写后解锁每日推荐、历史日推、私人漫游、个人音乐库、动态封面、听歌打卡与黑胶 VIP / 无损音质。",
+        "可选。推荐在「模块操作」里点「登录网易云音乐」扫码或用验证码登录，登录后优先于这里填写的 Cookie；也支持直接粘贴 MUSIC_U 值、完整 Cookie 请求头或 Copy as cURL。不登录可直接使用公开曲库与免费歌曲，登录后解锁每日推荐、历史日推、私人漫游、个人音乐库、动态封面、听歌打卡与黑胶 VIP / 无损音质。",
       type: "input",
       value: "",
     },
@@ -99,6 +101,10 @@ WidgetMetadata = {
         { title: "开启（需配置 Cookie）", value: "true" },
       ],
     },
+  ],
+  globalActions: [
+    { id: "login", title: "登录网易云音乐", functionName: "loginNetease" },
+    { id: "logout", title: "退出登录", functionName: "logoutNetease" },
   ],
   modules: [
     {
@@ -481,6 +487,18 @@ WidgetMetadata = {
       },
     ],
   },
+};
+
+loginNetease = async () => {
+  await Widget.openWebView({ url: NETEASE_LOGIN_URL, title: Widget.i18n("登录网易云音乐") });
+};
+
+logoutNetease = async () => {
+  if (!hasLoginCookie()) {
+    return { message: Widget.i18n("当前没有通过扫码或验证码登录") };
+  }
+  clearLoginCookie();
+  return { message: Widget.i18n("已退出登录"), refresh: true };
 };
 
 loadHome = async (params) => handleHome(params);

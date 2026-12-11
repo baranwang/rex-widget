@@ -1,4 +1,6 @@
 export const NCM_SITE = "https://music.163.com";
+/** apps/auth 统一登录 Worker 上的网易云登录页 */
+export const NETEASE_LOGIN_URL = "https://rex-auth.baran.wang/netease";
 export const NCM_EAPI_HOST = "https://interfacepc.music.163.com";
 export const NCM_CLIENTLOG_HOST = "https://clientlog.music.163.com";
 export const EAPI_KEY = "e82ckenh8dichen8";
