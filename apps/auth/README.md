@@ -21,8 +21,9 @@ Rex 插件的统一登录服务，部署在 Cloudflare Workers（Hono）。每�
 ## 开发与部署
 
 ```sh
-pnpm --filter @rexnow/auth dev      # 本地 wrangler dev
+pnpm --filter @rexnow/auth dev        # cf dev：Worker 跑在 workerd 里，页面脚本和样式由 Vite 热更新
 pnpm --filter @rexnow/auth test
-pnpm --filter @rexnow/auth build    # wrangler deploy --dry-run
-pnpm --filter @rexnow/auth deploy   # 部署到 wrangler.jsonc 里的自定义域名
+pnpm --filter @rexnow/auth typecheck  # Worker 和浏览器端两份 tsconfig
+pnpm --filter @rexnow/auth build      # cf build：产物在 .cloudflare/output/v1
+pnpm --filter @rexnow/auth deploy     # cf deploy：构建并部署到 cloudflare.config.ts 里的自定义域名
 ```

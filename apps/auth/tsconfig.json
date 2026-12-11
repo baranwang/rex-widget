@@ -8,7 +8,10 @@
     "strict": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "moduleResolution": "bundler"
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx"
   },
-  "include": ["src"]
+  "include": ["src", "cloudflare.config.ts"],
+  "exclude": ["src/**/browser"]
 }

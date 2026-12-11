@@ -1,9 +1,10 @@
 import { Hono } from "hono";
+import { jsxRenderer } from "hono/jsx-renderer";
 import { renderSVG } from "uqr";
 import { buildKvRedirect, parseRexKvCallback } from "../callback";
 import type { Env } from "../env";
 import { checkQrLogin, createQrLogin, loginWithCaptcha, NeteaseLoginError, sendLoginCaptcha } from "./client";
-import { loginPage } from "./page";
+import { LoginPage } from "./page";
 
 /** 插件读取登录 Cookie 的 Widget.storage 键，与 apps/netease-music 保持一致 */
 export const LOGIN_COOKIE_KEY = "ncm:loginCookie";
@@ -39,7 +40,9 @@ netease.use("/api/*", async (c, next) => {
   c.header("cache-control", "no-store");
 });
 
-netease.get("/", (c) => c.html(loginPage({ hasCallback: parseRexKvCallback(c.req.query("callback")) !== null })));
+netease.get("/", jsxRenderer(), (c) =>
+  c.render(<LoginPage hasCallback={parseRexKvCallback(c.req.query("callback")) !== null} />),
+);
 
 netease.post("/api/qr", async (c) => {
   const { key, url } = await createQrLogin();
