@@ -46,12 +46,13 @@ const DevicePanel = () => (
       用手机扫码，或点开{" "}
       <a id="verify-link" class="verify-link" href="https://www.google.com/device" target="_blank" rel="noreferrer">
         google.com/device
-      </a>
-      ，代码会自动填好；在别的设备手动打开时，输入下面的代码
+      </a>{" "}
+      授权，代码会自动填好
     </p>
     <p class="user-code" id="user-code">
       ····-····
     </p>
+    <p class="qr-tip">授权完成后返回这一页，会自动登录</p>
     <p class="status" id="qr-status" role="status" />
   </>
 );

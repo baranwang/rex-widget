@@ -40,10 +40,13 @@ function show(state: QrState, text?: string) {
   if (text) message.textContent = text;
 }
 
-function setStatus(text: string, isError = false) {
+function setStatus(text: string, isError = false, pending = false) {
   status.textContent = text;
   status.toggleAttribute("data-error", isError);
+  status.toggleAttribute("data-pending", pending);
 }
+
+const WAITING = "等待你在 Google 页面完成授权…";
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/youtube/api${path}`, {
@@ -60,20 +63,49 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function start() {
+// Rex 的 WebView 里点开 Google 授权页会离开这一页：把设备码存下来，返回时接着轮询同一个码，而不是重新取一个
+const STORE_KEY = "ytm-device-login";
+
+interface SavedLogin extends DeviceResponse {
+  expiresAt: number;
+}
+
+function loadSaved(): SavedLogin | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null") as SavedLogin | null;
+    return saved && saved.expiresAt - 10_000 > Date.now() ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function save(login: SavedLogin | null) {
+  try {
+    if (login) sessionStorage.setItem(STORE_KEY, JSON.stringify(login));
+    else sessionStorage.removeItem(STORE_KEY);
+  } catch {
+    // 存不了就退回每次打开都取新码
+  }
+}
+
+async function start(fresh = false) {
   attempt++;
   clearTimeout(timer);
   const current = attempt;
-  show("loading");
+  const saved = fresh ? null : loadSaved();
+  if (!saved) show("loading");
   setStatus("");
   try {
-    const login = await api<DeviceResponse>("/device");
+    const login = saved ?? { ...(await api<DeviceResponse>("/device")), expiresAt: 0 };
     if (current !== attempt) return;
+    if (!saved) save({ ...login, expiresAt: Date.now() + login.expiresIn * 1000 });
     image.innerHTML = login.svg;
     userCode.textContent = login.userCode;
     verifyLink.href = login.verificationUrl;
     show("ready");
-    poll(login.deviceCode, login.interval * 1000, current);
+    setStatus(saved ? "正在确认授权状态…" : WAITING, false, true);
+    // 恢复的码可能已经授权过了，立刻查一次
+    poll(login.deviceCode, login.interval * 1000, current, saved ? 0 : login.interval * 1000);
   } catch (err) {
     if (current !== attempt) return;
     show("error", "登录代码获取失败");
@@ -81,18 +113,23 @@ async function start() {
   }
 }
 
-function poll(deviceCode: string, interval: number, current: number) {
+function poll(deviceCode: string, interval: number, current: number, delay = interval) {
   timer = window.setTimeout(async () => {
     try {
       const data = await api<PollResponse>("/device/poll", { deviceCode, callback });
       if (current !== attempt) return;
       if (data.status === "success" && data.redirect) {
-        setStatus("登录成功，正在返回 Rex…");
+        save(null);
+        setStatus("登录成功，正在返回 Rex…", false, true);
         location.href = data.redirect;
         return;
       }
-      if (data.status === "expired") return show("expired", "登录代码已过期");
-      if (data.status === "denied") return show("expired", "已拒绝授权");
+      if (data.status === "expired" || data.status === "denied") {
+        save(null);
+        setStatus("");
+        return show("expired", data.status === "expired" ? "登录代码已过期" : "已拒绝授权");
+      }
+      setStatus(WAITING, false, true);
       // Google 要求放慢轮询时每次多等 5 秒
       poll(deviceCode, data.status === "slow_down" ? interval + 5000 : interval, current);
     } catch (err) {
@@ -100,9 +137,17 @@ function poll(deviceCode: string, interval: number, current: number) {
       show("error", "网络出了点问题");
       setStatus(errorMessage(err), true);
     }
-  }, interval);
+  }, delay);
 }
 
-byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.detail.waitUntil(start()));
+byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.detail.waitUntil(start(true)));
+
+// 从 Google 页面返回：页面可能是从缓存里恢复的（计时器已停），或者只是切回前台，都立刻接着查
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) start();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && wrap.dataset.state === "ready") start();
+});
 
 start();

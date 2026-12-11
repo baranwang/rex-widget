@@ -17,3 +17,20 @@
   letter-spacing: 0.12em;
   user-select: all;
 }
+/* 轮询中给个转圈，离开再回来时一眼能看出在确认授权 */
+.status[data-pending] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.status[data-pending]::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
