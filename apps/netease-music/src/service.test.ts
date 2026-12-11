@@ -18,9 +18,11 @@ import {
 import {
   clearLoginCookie,
   getCachedAccount,
+  getCachedStream,
   getRuntimeConfig,
   hasLoginCookie,
   setCachedAccount,
+  setCachedStream,
   syncRuntimeConfig,
 } from "./storage";
 
@@ -1124,5 +1126,28 @@ describe("login cookie from the auth worker", () => {
     clearLoginCookie();
     syncRuntimeConfig({ cookie: "" });
     expect(getCachedAccount("k")).toBeNull();
+  });
+
+  test("reading config without syncing still drops cached streams after login or logout", () => {
+    const stream = {
+      url: "https://trial.example/1.mp3",
+      format: "mp3",
+      level: "standard",
+      bitrate: 128000,
+      isTrial: true,
+    };
+    syncRuntimeConfig({ cookie: "" });
+    setCachedStream("1", "exhigh", false, stream);
+    expect(getCachedStream("1", "exhigh", false)).not.toBeNull();
+
+    // 登录后直接播放（loadDetail 只走 getRuntimeConfig，不经过 syncRuntimeConfig）
+    Widget.storage.set("ncm:loginCookie", "MUSIC_U=vip");
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=vip");
+    expect(getCachedStream("1", "exhigh", false)).toBeNull();
+
+    setCachedStream("1", "exhigh", false, stream);
+    clearLoginCookie();
+    expect(getRuntimeConfig().cookie).toBe("");
+    expect(getCachedStream("1", "exhigh", false)).toBeNull();
   });
 });

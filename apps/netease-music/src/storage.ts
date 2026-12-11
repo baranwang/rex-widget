@@ -122,10 +122,21 @@ export function normalizePlayerType(value?: string): PlayerTypePreference {
   return "auto";
 }
 
-/** 扫码 / 验证码登录写入的 Cookie 优先于手动填写的 Cookie */
+/**
+ * 扫码 / 验证码登录写入的 Cookie 优先于手动填写的 Cookie。
+ * 每条读取路径都经过这里：生效 Cookie 一变（登录、退出、改 Cookie）就清掉账号和音频缓存，
+ * 因为音频缓存的 key 不含账号，否则登录后可能继续拿到之前的试听地址。
+ */
 function withLoginCookie(config: RuntimeConfig): RuntimeConfig {
   const login = readStorage<string>(KEYS.loginCookie);
-  return typeof login === "string" && login.trim() ? { ...config, cookie: login.trim() } : config;
+  const effective = typeof login === "string" && login.trim() ? { ...config, cookie: login.trim() } : config;
+  const active = readStorage<unknown>(KEYS.activeCookie);
+  if (active === null || String(active) !== effective.cookie) {
+    removeStorage(KEYS.account);
+    removeStorage(KEYS.streams);
+    writeStorage(KEYS.activeCookie, effective.cookie);
+  }
+  return effective;
 }
 
 export function hasLoginCookie(): boolean {
@@ -174,14 +185,7 @@ export function syncRuntimeConfig(params?: {
     reportHistory: params.reportHistory !== undefined ? params.reportHistory === "true" : prev.reportHistory,
   };
   writeStorage(KEYS.config, next);
-  const effective = withLoginCookie(next);
-  const active = readStorage<unknown>(KEYS.activeCookie);
-  if (active === null || String(active) !== effective.cookie) {
-    removeStorage(KEYS.account);
-    removeStorage(KEYS.streams);
-    writeStorage(KEYS.activeCookie, effective.cookie);
-  }
-  return effective;
+  return withLoginCookie(next);
 }
 
 export function getOrCreateDeviceId(): string {
