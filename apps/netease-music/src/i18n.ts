@@ -7,8 +7,12 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "网易云音乐插件，支持首页推荐、精品歌单、排行榜、新歌速递、歌单分类与曲风馆、播客电台、私人与场景漫游、歌手主页、搜索、时间轴歌词、个人音乐库与高解析音频播放":
       "NetEase Cloud Music plugin supporting Home, High-Quality Playlists, Charts, New Releases, Categories & Style Hall, Podcasts, Personal & Scene FM, Artists, Search, Synced Lyrics, My Library, and Hi-Res Audio Playback",
     "网易云音乐 Cookie（可选）": "NetEase Cloud Music Cookie (Optional)",
-    "可选。支持直接粘贴 MUSIC_U 值、完整 Cookie 请求头或 Copy as cURL；不填可直接使用公开曲库与免费歌曲，填写后解锁每日推荐、历史日推、私人漫游、个人音乐库、动态封面、听歌打卡与黑胶 VIP / 无损音质。":
-      "Optional. Paste a raw MUSIC_U token, full Cookie header, or Copy as cURL; leave empty for public catalog and free songs, or set it to unlock Daily Picks, History Picks, Personal FM, My Library, Motion Artwork, Scrobble, and VIP / Lossless quality.",
+    "可选。推荐在「模块操作」里点「登录网易云音乐」扫码或用验证码登录，登录后优先于这里填写的 Cookie；也支持直接粘贴 MUSIC_U 值、完整 Cookie 请求头或 Copy as cURL。不登录可直接使用公开曲库与免费歌曲，登录后解锁每日推荐、历史日推、私人漫游、个人音乐库、动态封面、听歌打卡与黑胶 VIP / 无损音质。":
+      "Optional. Use “Log in to NetEase Cloud Music” under Module Actions to sign in by QR code or SMS code; a signed-in session takes priority over the Cookie here. You can also paste a raw MUSIC_U token, full Cookie header, or Copy as cURL. Without signing in you get the public catalog and free songs; signing in unlocks Daily Picks, History Picks, Personal FM, My Library, Motion Artwork, Scrobble, and VIP / Lossless quality.",
+    登录网易云音乐: "Log in to NetEase Cloud Music",
+    退出登录: "Log Out",
+    当前没有通过扫码或验证码登录: "Not signed in by QR code or SMS code",
+    已退出登录: "Logged out",
     音质偏好: "Audio Quality",
     "无损与 SVIP 高解析音质需要黑胶 VIP / SVIP Cookie，FLAC 在自动模式下优先使用软件解码":
       "Lossless and SVIP Hi-Res tiers require VIP / SVIP Cookie; standalone FLAC automatically prefers software decoder in Auto mode.",
@@ -210,8 +214,12 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     "网易云音乐插件，支持首页推荐、精品歌单、排行榜、新歌速递、歌单分类与曲风馆、播客电台、私人与场景漫游、歌手主页、搜索、时间轴歌词、个人音乐库与高解析音频播放":
       "網易雲音樂插件，支援首頁推薦、精品歌單、排行榜、新歌速遞、歌單分類與曲風館、播客電台、私人與場景漫遊、歌手主頁、搜尋、時間軸歌詞、個人音樂庫與高解析音訊播放",
     "网易云音乐 Cookie（可选）": "網易雲音樂 Cookie（選填）",
-    "可选。支持直接粘贴 MUSIC_U 值、完整 Cookie 请求头或 Copy as cURL；不填可直接使用公开曲库与免费歌曲，填写后解锁每日推荐、历史日推、私人漫游、个人音乐库、动态封面、听歌打卡与黑胶 VIP / 无损音质。":
-      "選填。支援直接貼上 MUSIC_U 值、完整 Cookie 請求標頭或 Copy as cURL；不填可直接使用公開曲庫與免費歌曲，填寫後解鎖每日推薦、歷史日推、私人漫遊、個人音樂庫、動態封面、聽歌打卡與黑膠 VIP / 無損音質。",
+    "可选。推荐在「模块操作」里点「登录网易云音乐」扫码或用验证码登录，登录后优先于这里填写的 Cookie；也支持直接粘贴 MUSIC_U 值、完整 Cookie 请求头或 Copy as cURL。不登录可直接使用公开曲库与免费歌曲，登录后解锁每日推荐、历史日推、私人漫游、个人音乐库、动态封面、听歌打卡与黑胶 VIP / 无损音质。":
+      "選填。建議在「模組操作」裡點「登入網易雲音樂」掃碼或用驗證碼登入，登入後優先於這裡填寫的 Cookie；也支援直接貼上 MUSIC_U 值、完整 Cookie 請求標頭或 Copy as cURL。不登入可直接使用公開曲庫與免費歌曲，登入後解鎖每日推薦、歷史日推、私人漫遊、個人音樂庫、動態封面、聽歌打卡與黑膠 VIP / 無損音質。",
+    登录网易云音乐: "登入網易雲音樂",
+    退出登录: "登出",
+    当前没有通过扫码或验证码登录: "目前沒有透過掃碼或驗證碼登入",
+    已退出登录: "已登出",
     音质偏好: "音質偏好",
     "无损与 SVIP 高解析音质需要黑胶 VIP / SVIP Cookie，FLAC 在自动模式下优先使用软件解码":
       "無損與 SVIP 高解析音質需要黑膠 VIP / SVIP Cookie，FLAC 在自動模式下優先使用軟體解碼",

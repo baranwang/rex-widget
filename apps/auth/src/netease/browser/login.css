@@ -1,0 +1,394 @@
+@import "@ui-sdk/core/web.css";
+
+/* web.css 整体在 @layer ui-sdk 里，下面的样式不进 layer，天然覆盖它的默认外观 */
+:root {
+  color-scheme: light dark;
+  --brand: #ec4141;
+  --brand-strong: #d63031;
+  --ui-primary: var(--brand);
+  --ui-primary-foreground: #fff;
+  --ui-ring: color-mix(in oklab, var(--brand) 22%, transparent);
+  --ui-ring-border: var(--brand);
+  --ui-radius: 12px;
+  --page: light-dark(#f5f5f7, #0b0b0d);
+  --card: light-dark(#fff, #17171a);
+  --soft: light-dark(#f2f2f5, #232328);
+  --raised: light-dark(#fff, #3a3a41);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(60% 45% at 50% 0%, color-mix(in oklab, var(--brand) 16%, transparent), transparent 70%), var(--page);
+  color: var(--ui-foreground);
+  font:
+    15px / 1.5 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Helvetica Neue",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px 28px 24px;
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 12px 40px rgb(0 0 0 / 8%);
+}
+header {
+  text-align: center;
+  margin-bottom: 24px;
+}
+.logo {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: linear-gradient(140deg, #ff6b6b, var(--brand-strong));
+  box-shadow: 0 8px 20px color-mix(in oklab, var(--brand) 35%, transparent);
+  color: #fff;
+}
+h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.sub {
+  margin: 6px 0 0;
+  color: var(--ui-muted-foreground);
+  font-size: 14px;
+}
+
+/* 胶囊式切换 */
+ui-tabs-list {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 24px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--soft);
+}
+ui-tabs-tab {
+  display: contents;
+}
+ui-tabs-tab > button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  height: 38px;
+  margin: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ui-muted-foreground);
+  font-size: 14px;
+  font-weight: 550;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+ui-tabs-tab > button[data-selected] {
+  background: var(--raised);
+  color: var(--ui-foreground);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+ui-tabs-panel {
+  display: block;
+}
+ui-tabs-panel:not([hidden]) {
+  padding: 0;
+}
+/* 升级前两个面板都会露出来，先藏住 */
+ui-tabs-panel:not([data-slot]) {
+  display: none;
+}
+
+/* 扫码 */
+.qr-wrap {
+  position: relative;
+  width: 212px;
+  height: 212px;
+  margin: 0 auto;
+  padding: 12px;
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid light-dark(#ececf0, transparent);
+}
+.qr-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.qr-overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: inherit;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 550;
+  color: #1d1d1f;
+  background: rgb(255 255 255 / 88%);
+  backdrop-filter: blur(3px);
+}
+.qr-wrap:not([data-state="ready"]) .qr-overlay {
+  display: flex;
+}
+.qr-overlay > * {
+  display: none;
+}
+.on-scanned,
+.on-expired {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.qr-wrap[data-state="loading"] .on-loading,
+.qr-wrap[data-state="scanned"] .on-scanned,
+.qr-wrap:is([data-state="expired"], [data-state="error"]) .on-expired {
+  display: flex;
+}
+.check {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #34c759;
+  color: #fff;
+}
+.qr-tip {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ui-muted-foreground);
+}
+.qr-tip b {
+  color: var(--ui-foreground);
+  font-weight: 600;
+}
+
+/* 表单 */
+form {
+  display: grid;
+  gap: 18px;
+}
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+[data-slot="field-label"] {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-foreground);
+}
+ui-field > [data-slot="field-label"] {
+  margin-bottom: 8px;
+}
+.label-row [data-slot="field-label"] {
+  margin: 0;
+}
+.phone,
+.code {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--soft);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    background 0.15s;
+}
+.phone:focus-within,
+.code:focus-within {
+  border-color: var(--brand);
+  background: var(--card);
+  box-shadow: 0 0 0 4px var(--ui-ring);
+}
+.phone input,
+.code input {
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.phone input:focus-visible,
+.code input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.phone .cc {
+  width: 3.2em;
+  flex: none;
+}
+.code input {
+  flex: 1;
+}
+/* 只给输入的数字加字距，占位文字保持正常 */
+.code input:not(:placeholder-shown) {
+  letter-spacing: 0.15em;
+}
+.phone .divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 12px;
+  background: var(--ui-border);
+}
+.phone #phone {
+  flex: 1;
+}
+
+.btn-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.btn-link:is([data-disabled], [aria-disabled="true"]) {
+  color: var(--ui-muted-foreground);
+  cursor: default;
+}
+.btn-primary,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  transition:
+    filter 0.15s,
+    transform 0.1s,
+    opacity 0.15s;
+}
+.btn-primary {
+  width: 100%;
+  color: #fff;
+  background: linear-gradient(180deg, #f25a5a, var(--brand-strong));
+  box-shadow: 0 6px 16px color-mix(in oklab, var(--brand) 30%, transparent);
+}
+.btn-ghost {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 14px;
+  color: #fff;
+  background: #1d1d1f;
+}
+.btn-primary:hover,
+.btn-ghost:hover {
+  filter: brightness(1.06);
+}
+.btn-primary:active,
+.btn-ghost:active {
+  transform: scale(0.98);
+}
+.btn-primary[data-pending]::before,
+.spinner {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+  color: var(--brand);
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.status {
+  min-height: 20px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  text-align: center;
+  color: var(--ui-muted-foreground);
+}
+.status[data-error] {
+  color: var(--ui-destructive);
+}
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ui-border);
+  font-size: 12px;
+  color: var(--ui-muted-foreground);
+}
+.empty {
+  margin: 0;
+  text-align: center;
+  color: var(--ui-muted-foreground);
+  font-size: 14px;
+}
+@media (max-width: 420px) {
+  body {
+    place-items: start center;
+    padding-top: 8vh;
+  }
+  main {
+    padding: 28px 20px 20px;
+  }
+}
+/* 减弱动效必须盖住所有组件自带的过渡，只能用 !important */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    /* biome-ignore lint/complexity/noImportantStyles: 见上 */
+    transition: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 见上 */
+    animation-duration: 2s !important;
+  }
+}

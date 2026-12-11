@@ -17,6 +17,8 @@ const widgetGlobals = [
   "loadSubtitle",
   "search",
   "loadDetail",
+  "loginNetease",
+  "logoutNetease",
 ];
 
 for (const name of widgetGlobals) {

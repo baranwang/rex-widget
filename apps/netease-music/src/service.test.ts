@@ -15,6 +15,16 @@ import {
   handleSearch,
   handleSubtitle,
 } from "./service";
+import {
+  clearLoginCookie,
+  getCachedAccount,
+  getCachedStream,
+  getRuntimeConfig,
+  hasLoginCookie,
+  setCachedAccount,
+  setCachedStream,
+  syncRuntimeConfig,
+} from "./storage";
 
 function decodeEapiParams(body: unknown): { path: string; payload: Record<string, unknown> } {
   const raw = typeof body === "string" ? body.replace(/^params=/, "") : "";
@@ -1080,5 +1090,64 @@ describe("netease-music service", () => {
       backdropPath: "https://p1.music.126.net/banner_pl.jpg",
       posterPath: "https://p3.music.126.net/pl_sq.jpg?param=500y500",
     });
+  });
+});
+
+describe("login cookie from the auth worker", () => {
+  beforeEach(() => {
+    Widget.storage.clear();
+  });
+
+  test("login cookie written by the auth worker overrides the manual cookie", () => {
+    syncRuntimeConfig({ cookie: "MUSIC_U=manual" });
+    // apps/auth 通过 rex://module-kv 写入的是原始字符串
+    Widget.storage.set("ncm:loginCookie", "MUSIC_U=login; __csrf=c");
+
+    expect(hasLoginCookie()).toBe(true);
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=login; __csrf=c");
+    expect(syncRuntimeConfig({ cookie: "MUSIC_U=manual" }).cookie).toBe("MUSIC_U=login; __csrf=c");
+
+    clearLoginCookie();
+    expect(hasLoginCookie()).toBe(false);
+    expect(syncRuntimeConfig({ cookie: "MUSIC_U=manual" }).cookie).toBe("MUSIC_U=manual");
+  });
+
+  test("account cache is dropped when the effective cookie changes through login or logout", () => {
+    syncRuntimeConfig({ cookie: "" });
+    setCachedAccount("1", "anon", "k");
+    syncRuntimeConfig({ cookie: "" });
+    expect(getCachedAccount("k")).not.toBeNull();
+
+    Widget.storage.set("ncm:loginCookie", "MUSIC_U=login");
+    syncRuntimeConfig({ cookie: "" });
+    expect(getCachedAccount("k")).toBeNull();
+
+    setCachedAccount("2", "me", "k");
+    clearLoginCookie();
+    syncRuntimeConfig({ cookie: "" });
+    expect(getCachedAccount("k")).toBeNull();
+  });
+
+  test("reading config without syncing still drops cached streams after login or logout", () => {
+    const stream = {
+      url: "https://trial.example/1.mp3",
+      format: "mp3",
+      level: "standard",
+      bitrate: 128000,
+      isTrial: true,
+    };
+    syncRuntimeConfig({ cookie: "" });
+    setCachedStream("1", "exhigh", false, stream);
+    expect(getCachedStream("1", "exhigh", false)).not.toBeNull();
+
+    // 登录后直接播放（loadDetail 只走 getRuntimeConfig，不经过 syncRuntimeConfig）
+    Widget.storage.set("ncm:loginCookie", "MUSIC_U=vip");
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=vip");
+    expect(getCachedStream("1", "exhigh", false)).toBeNull();
+
+    setCachedStream("1", "exhigh", false, stream);
+    clearLoginCookie();
+    expect(getRuntimeConfig().cookie).toBe("");
+    expect(getCachedStream("1", "exhigh", false)).toBeNull();
   });
 });
