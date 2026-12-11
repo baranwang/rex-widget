@@ -31,6 +31,8 @@ const message = byId("qr-message");
 const userCode = byId("user-code");
 const verifyLink = byId<HTMLAnchorElement>("verify-link");
 const status = byId("qr-status");
+const copyButton = byId<HTMLButtonElement>("copy-code");
+const copyLabel = byId("copy-label");
 let timer = 0;
 // 每次重新获取都换一个序号；已发出的请求取消不了，回来时序号对不上就丢弃
 let attempt = 0;
@@ -41,12 +43,29 @@ function show(state: QrState, text?: string) {
 }
 
 function setStatus(text: string, isError = false, pending = false) {
+  delete status.dataset.countdown;
   status.textContent = text;
   status.toggleAttribute("data-error", isError);
   status.toggleAttribute("data-pending", pending);
 }
 
-const WAITING = "等待你在 Google 页面完成授权…";
+// 代码的过期时间，等待时倒数给用户看
+let deadline = 0;
+
+function waitingText() {
+  const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `等待授权 · 剩余 ${pad(Math.floor(left / 60))}:${pad(left % 60)}`;
+}
+
+function setWaiting() {
+  setStatus(waitingText(), false, true);
+  status.dataset.countdown = "";
+}
+
+setInterval(() => {
+  if (status.dataset.countdown !== undefined) status.textContent = waitingText();
+}, 1000);
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/youtube/api${path}`, {
@@ -93,17 +112,23 @@ async function start(fresh = false) {
   clearTimeout(timer);
   const current = attempt;
   const saved = fresh ? null : loadSaved();
-  if (!saved) show("loading");
+  if (!saved) {
+    show("loading");
+    copyButton.disabled = true;
+  }
   setStatus("");
   try {
     const login = saved ?? { ...(await api<DeviceResponse>("/device")), expiresAt: 0 };
     if (current !== attempt) return;
-    if (!saved) save({ ...login, expiresAt: Date.now() + login.expiresIn * 1000 });
+    deadline = saved ? saved.expiresAt : Date.now() + login.expiresIn * 1000;
+    if (!saved) save({ ...login, expiresAt: deadline });
     image.innerHTML = login.svg;
     userCode.textContent = login.userCode;
+    copyButton.disabled = false;
     verifyLink.href = login.verificationUrl;
     show("ready");
-    setStatus(saved ? "正在确认授权状态…" : WAITING, false, true);
+    if (saved) setStatus("正在确认授权状态…", false, true);
+    else setWaiting();
     // 恢复的码可能已经授权过了，立刻查一次
     poll(login.deviceCode, login.interval * 1000, current, saved ? 0 : login.interval * 1000);
   } catch (err) {
@@ -129,7 +154,7 @@ function poll(deviceCode: string, interval: number, current: number, delay = int
         setStatus("");
         return show("expired", data.status === "expired" ? "登录代码已过期" : "已拒绝授权");
       }
-      setStatus(WAITING, false, true);
+      setWaiting();
       // Google 要求放慢轮询时每次多等 5 秒
       poll(deviceCode, data.status === "slow_down" ? interval + 5000 : interval, current);
     } catch (err) {
@@ -139,6 +164,21 @@ function poll(deviceCode: string, interval: number, current: number, delay = int
     }
   }, delay);
 }
+
+copyButton.addEventListener("click", async () => {
+  const code = userCode.textContent ?? "";
+  try {
+    await navigator.clipboard.writeText(code);
+    copyLabel.textContent = "已复制";
+  } catch {
+    // WebView 不给剪贴板权限时，选中代码让用户长按复制
+    getSelection()?.selectAllChildren(userCode);
+    copyLabel.textContent = "长按复制";
+  }
+  setTimeout(() => {
+    copyLabel.textContent = "复制";
+  }, 1500);
+});
 
 byId<UiButtonElement>("qr-refresh").addEventListener("action", (event) => event.detail.waitUntil(start(true)));
 
