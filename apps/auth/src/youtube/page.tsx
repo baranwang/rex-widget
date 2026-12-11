@@ -1,0 +1,93 @@
+import type { FC } from "hono/jsx";
+import { Link, Script, ViteClient } from "vite-ssr-components/hono";
+
+const PlayIcon = () => (
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />
+  </svg>
+);
+
+const LockIcon = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="4" y="11" width="16" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </svg>
+);
+
+const DevicePanel = () => (
+  <>
+    <div class="qr-wrap" id="qr-wrap" data-state="loading">
+      <div id="qr-image" />
+      <div class="qr-overlay" role="status">
+        <span class="on-loading">
+          <span class="spinner" />
+        </span>
+        <span class="on-expired">
+          <span id="qr-message">登录代码已过期</span>
+          <ui-button id="qr-refresh">
+            <button type="button" class="btn-ghost">
+              重新获取
+            </button>
+          </ui-button>
+        </span>
+      </div>
+    </div>
+    <p class="qr-tip">
+      用手机扫码，或在任意设备打开{" "}
+      <a id="verify-link" class="verify-link" href="https://www.google.com/device" target="_blank" rel="noreferrer">
+        google.com/device
+      </a>
+      ，输入下面的代码并登录 Google 账号
+    </p>
+    <p class="user-code" id="user-code">
+      ····-····
+    </p>
+    <p class="status" id="qr-status" role="status" />
+  </>
+);
+
+export const LoginPage: FC<{ hasCallback: boolean }> = ({ hasCallback }) => (
+  <html lang="zh-CN">
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+      <meta name="robots" content="noindex" />
+      <title>登录 YouTube Music · Rex</title>
+      <ViteClient />
+      <Link href="/src/youtube/browser/login.css" rel="stylesheet" />
+    </head>
+    <body>
+      <main>
+        <header>
+          <div class="logo">
+            <PlayIcon />
+          </div>
+          <h1>登录 YouTube Music</h1>
+          <p class="sub">授权后会自动回到 Rex</p>
+        </header>
+        {hasCallback ? (
+          <>
+            <DevicePanel />
+            <Script src="/src/youtube/browser/login.ts" />
+          </>
+        ) : (
+          <p class="empty">请在 Rex 的 YouTube Music 插件设置里点「登录 YouTube Music」打开这个页面。</p>
+        )}
+        <footer>
+          <LockIcon />
+          登录信息只保存在你的设备上
+        </footer>
+      </main>
+    </body>
+  </html>
+);

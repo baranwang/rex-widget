@@ -1,5 +1,5 @@
-import { parseCookieAuthInput, utf8ToBase64 } from "./auth";
-import { browseById, callInnertube } from "./client";
+import { hasAccountAuth, utf8ToBase64 } from "./auth";
+import { browseById, callInnertube, refreshLoginIfDue } from "./client";
 import { buildAndroidMusicProfile, parseDetailLink } from "./constants";
 import { findAll, findOne, type JsonRecord, textOf } from "./parser";
 import { type CachedLyrics, getCachedLyrics, type RuntimeConfig, setCachedLyrics, syncRuntimeConfig } from "./storage";
@@ -126,7 +126,7 @@ async function callAndroidMusicBrowse(browseId: string, config: RuntimeConfig): 
   try {
     return await callInnertube<JsonRecord>("browse", { browseId }, config, buildAndroidMusicProfile(false), 8);
   } catch (error) {
-    if (!config.cookie) {
+    if (!hasAccountAuth(config)) {
       throw error;
     }
     return callInnertube<JsonRecord>("browse", { browseId }, config, buildAndroidMusicProfile(true), 8);
@@ -204,7 +204,7 @@ export function buildSubtitleItems(videoId: string, data: Omit<CachedLyrics, "ca
 }
 
 export async function handleSubtitle(params: SubtitleRequestParams): Promise<SubtitleItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await refreshLoginIfDue(syncRuntimeConfig(params));
 
   const parsedLink = params.link ? parseDetailLink(params.link) : null;
   const isYtmSongLink = parsedLink?.kind === "song";
@@ -233,7 +233,7 @@ export async function handleSubtitle(params: SubtitleRequestParams): Promise<Sub
     return [];
   }
 
-  const authScope = parseCookieAuthInput(config.cookie).hasSapisid ? "auth" : "anon";
+  const authScope = hasAccountAuth(config) ? "auth" : "anon";
   const cacheKey = `ytm:${authScope}:${videoId}`;
   const cachedLyrics = getCachedLyrics(cacheKey);
   if (cachedLyrics) {

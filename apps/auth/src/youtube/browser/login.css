@@ -1,0 +1,19 @@
+/* 版式和网易云登录页共用，品牌色恰好都是红色 */
+@import "../../netease/browser/login.css";
+
+.verify-link {
+  color: var(--brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+.user-code {
+  margin: 14px 0 0;
+  text-align: center;
+  font:
+    650 28px / 1.2 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
