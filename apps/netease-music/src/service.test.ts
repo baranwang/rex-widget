@@ -1,6 +1,7 @@
 import { createDecipheriv } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, rs, test } from "@rstest/core";
-import { EAPI_KEY, EAPI_OSX_UA, NCM_CLIENTLOG_HOST } from "./constants";
+import { refreshLoginIfDue, resolveAccountUid } from "./client";
+import { EAPI_KEY, EAPI_OSX_UA, LOGIN_REFRESH_INTERVAL_MS, NCM_CLIENTLOG_HOST } from "./constants";
 import {
   handleArtists,
   handleBanners,
@@ -19,8 +20,10 @@ import {
   clearLoginCookie,
   getCachedAccount,
   getCachedStream,
+  getLoginRefreshedAt,
   getRuntimeConfig,
   hasLoginCookie,
+  isLoginExpired,
   setCachedAccount,
   setCachedStream,
   syncRuntimeConfig,
@@ -1149,5 +1152,86 @@ describe("login cookie from the auth worker", () => {
     clearLoginCookie();
     expect(getRuntimeConfig().cookie).toBe("");
     expect(getCachedStream("1", "exhigh", false)).toBeNull();
+  });
+});
+
+describe("login cookie refresh", () => {
+  const DAY_LATER = () => Date.now() + LOGIN_REFRESH_INTERVAL_MS + 1000;
+
+  beforeEach(() => {
+    Widget.storage.clear();
+    syncRuntimeConfig({ cookie: "MUSIC_U=manual" });
+    Widget.storage.set("ncm:loginCookie", "MUSIC_U=old; __csrf=c");
+    // 第一次读到登录 Cookie 时开始计时
+    getRuntimeConfig();
+  });
+
+  afterEach(() => {
+    rs.restoreAllMocks();
+  });
+
+  test("does nothing until the refresh interval has passed", async () => {
+    const spy = stubHttp(() => ({ data: { code: 200 } }));
+    expect(getLoginRefreshedAt()).not.toBeNull();
+
+    const config = await refreshLoginIfDue(getRuntimeConfig(), Date.now() + 60_000);
+    expect(config.cookie).toBe("MUSIC_U=old; __csrf=c");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  test("refreshes with the current MUSIC_U and writes the new one back to the login cookie", async () => {
+    const spy = stubHttp((opts) => {
+      expect(decodeEapiParams(opts.data).path).toBe("/api/login/token/refresh");
+      expect(opts.headers?.cookie).toContain("MUSIC_U=old");
+      return {
+        data: { code: 200 },
+        headers: { "set-cookie": "MUSIC_U=new; Max-Age=1296000; Path=/" },
+      };
+    });
+
+    const now = DAY_LATER();
+    const config = await refreshLoginIfDue(getRuntimeConfig(), now);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(config.cookie).toBe("MUSIC_U=new; __csrf=c");
+    expect(Widget.storage.get("ncm:loginCookie")).toBe("MUSIC_U=new; __csrf=c");
+    expect(getLoginRefreshedAt()).toBe(now);
+  });
+
+  test("drops an expired login and asks to log in again", async () => {
+    stubHttp(() => ({ data: { code: 301, message: "未登录" } }));
+
+    const config = await refreshLoginIfDue(getRuntimeConfig(), DAY_LATER());
+    expect(hasLoginCookie()).toBe(false);
+    expect(isLoginExpired()).toBe(true);
+    // 退回手动填写的 Cookie
+    expect(config.cookie).toBe("MUSIC_U=manual");
+
+    await expect(resolveAccountUid({ ...config, cookie: "" })).rejects.toThrow(/登录已过期/);
+
+    // 重新登录后清掉过期标记
+    Widget.storage.set("ncm:loginCookie", "MUSIC_U=again");
+    getRuntimeConfig();
+    expect(isLoginExpired()).toBe(false);
+  });
+
+  test("keeps the login on network errors and retries later", async () => {
+    stubHttp(() => {
+      throw new Error("HTTP 502 Bad Gateway");
+    });
+    const before = getLoginRefreshedAt();
+
+    const config = await refreshLoginIfDue(getRuntimeConfig(), DAY_LATER());
+    expect(config.cookie).toBe("MUSIC_U=old; __csrf=c");
+    expect(hasLoginCookie()).toBe(true);
+    expect(getLoginRefreshedAt()).toBe(before);
+  });
+
+  test("a rotated MUSIC_U from any response replaces the login cookie", async () => {
+    stubHttp(() => ({
+      data: { code: 200, result: [] },
+      headers: { "set-cookie": "MUSIC_U=rotated; Path=/" },
+    }));
+    await handleHome({});
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=rotated; __csrf=c");
   });
 });

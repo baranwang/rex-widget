@@ -6,6 +6,7 @@ import {
   fetchSongDetails,
   fetchSongDynamicCover,
   fetchSongLyric,
+  refreshLoginIfDue,
   resolveAccountUid,
   resolveAudioStream,
   scrobbleSong,
@@ -91,6 +92,11 @@ interface CommonGlobalParams {
 interface PaginationParams {
   page?: string;
   offset?: string;
+}
+
+/** 每个入口统一从这里拿配置：同步全局参数，必要时顺手续期登录 Cookie */
+async function loadConfig(params?: CommonGlobalParams): Promise<RuntimeConfig> {
+  return refreshLoginIfDue(syncRuntimeConfig(params));
 }
 
 function parsePage(page?: string): number {
@@ -236,7 +242,7 @@ async function fetchDjRadioWithPrograms(
 export async function handleHome(
   params: CommonGlobalParams & PaginationParams & { filter?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const filter = (params.filter || "all") as "all" | "daily" | "history_daily" | "highquality" | "songs" | "playlists";
   const hasCookie = parseCookieAuthInput(config.cookie).hasMusicU;
 
@@ -416,7 +422,7 @@ function attachBannerMedia(item: VideoItem, bannerImage: string | undefined, typ
 export async function handleBanners(
   params: CommonGlobalParams & PaginationParams & { clientType?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const clientType = normalizeBannerClientType(params.clientType);
 
   const response = await eapiRequest<{ banners?: RawBannerItem[] }>("/api/v2/banner/get", { clientType }, config);
@@ -586,7 +592,7 @@ export async function handleBanners(
 export async function handleCharts(
   params: CommonGlobalParams & PaginationParams & { category?: string; artistArea?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const category = (params.category || "all") as "all" | "official" | "global" | "artists";
 
   if (category === "artists") {
@@ -624,7 +630,7 @@ export async function handleCharts(
 export async function handleNewReleases(
   params: CommonGlobalParams & PaginationParams & { category?: string; area?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const category = (params.category || "albums") as "albums" | "songs";
   const area = normalizeReleaseArea(params.area);
   const offset = resolveOffset(params);
@@ -834,7 +840,7 @@ async function fetchCuratedCategoryArtists(
 export async function handleGenres(
   params: CommonGlobalParams & PaginationParams & { genreId?: string; section?: string; source?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const rawGenreId = stripPrefix((params.genreId || "").trim(), LINK_PREFIX.genre);
 
   if (!rawGenreId) {
@@ -1107,7 +1113,7 @@ const FM_MODE_MAP: Record<string, { mode: string; subMode: string }> = {
 export async function handleRadios(
   params: CommonGlobalParams & PaginationParams & { radioId?: string; section?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const rawRadioId = stripPrefix((params.radioId || "").trim(), LINK_PREFIX.radio);
 
   if (!rawRadioId) {
@@ -1271,7 +1277,7 @@ export async function handleRadios(
 export async function handlePodcasts(
   params: CommonGlobalParams & PaginationParams & { category?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const category = (params.category || "recommend") as "recommend" | "hot" | "toplist_hot" | "toplist_new" | "programs";
   const offset = resolveOffset(params);
 
@@ -1325,7 +1331,7 @@ export async function handleArtists(
   params: CommonGlobalParams &
     PaginationParams & { peopleId?: string; section?: string; area?: string; artistType?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const peopleId = (params.peopleId || "").trim();
   const offset = resolveOffset(params);
 
@@ -1471,7 +1477,7 @@ export async function handleArtists(
 export async function handleLibrary(
   params: CommonGlobalParams & PaginationParams & { tab?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const tab = (params.tab || "liked") as
     | "liked"
     | "playlists"
@@ -1680,7 +1686,7 @@ async function fetchHotSearchItems(params: PaginationParams, config: RuntimeConf
 export async function handleSearch(
   params: CommonGlobalParams & PaginationParams & { keyword?: string; kind?: string },
 ): Promise<VideoItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   const keyword = (params.keyword || "").trim();
   if (!keyword) {
     return fetchHotSearchItems(params, config);
@@ -2078,7 +2084,7 @@ export async function handleDetail(link: string): Promise<VideoItem> {
   if (!parsed) {
     throw new Error(`${Widget.i18n("无法识别的详情链接")}: ${link}`);
   }
-  const config = getRuntimeConfig();
+  const config = await refreshLoginIfDue(getRuntimeConfig());
 
   if (parsed.kind === "song") {
     return loadSongDetail(parsed.id, config);
@@ -2122,7 +2128,7 @@ export async function handleSubtitle(
     episodeName?: string;
   },
 ): Promise<SubtitleItem[]> {
-  const config = syncRuntimeConfig(params);
+  const config = await loadConfig(params);
   let songId = resolveSongIdFromSubtitleParams(params);
 
   if (!songId) {

@@ -8,6 +8,7 @@ import {
   EAPI_UA,
   formatCoverUrl,
   isFlacQuality,
+  LOGIN_REFRESH_INTERVAL_MS,
   NCM_CLIENTLOG_HOST,
   NCM_EAPI_HOST,
   NCM_SITE,
@@ -22,11 +23,17 @@ import { type JsonRecord, type NcmTrackRef, parseTrack } from "./parser";
 import {
   applyServerCookieUpdate,
   cacheArtistAvatars,
+  expireLoginCookie,
   getCachedAccount,
   getCachedArtistAvatars,
   getCachedStream,
+  getLoginRefreshedAt,
   getOrCreateDeviceId,
+  getRuntimeConfig,
   getServerCookies,
+  hasLoginCookie,
+  isLoginExpired,
+  markLoginRefreshed,
   type RuntimeConfig,
   setCachedAccount,
   setCachedStream,
@@ -267,8 +274,46 @@ export async function eapiRequest<T extends JsonRecord = JsonRecord>(
   return parsed;
 }
 
+/**
+ * 扫码 / 验证码登录的 MUSIC_U 到期前续期，返回续期后的配置。
+ * 新 MUSIC_U 由 eapiRequest 里的 Set-Cookie 处理写回登录 Cookie；
+ * 网易云说登录已失效就清掉登录 Cookie，退回手动 Cookie 或匿名。续期失败不影响本次请求。
+ */
+export async function refreshLoginIfDue(config: RuntimeConfig, now = Date.now()): Promise<RuntimeConfig> {
+  if (!hasLoginCookie()) {
+    return config;
+  }
+  const last = getLoginRefreshedAt();
+  if (last === null) {
+    markLoginRefreshed(now);
+    return config;
+  }
+  if (now - last < LOGIN_REFRESH_INTERVAL_MS) {
+    return config;
+  }
+  let refreshed = false;
+  try {
+    await eapiRequest("/api/login/token/refresh", {}, config, { timeout: 10 });
+    refreshed = true;
+  } catch (error) {
+    if (error instanceof NeteaseApiError && [301, 302, 401].includes(error.code)) {
+      expireLoginCookie();
+    }
+    // 其他错误（网络、风控）下次再试
+  }
+  // 先读一次让新 Cookie 生效（会重置计时），再记下这次续期
+  const next = getRuntimeConfig();
+  if (refreshed) {
+    markLoginRefreshed(now);
+  }
+  return next;
+}
+
 export async function resolveAccountUid(config: RuntimeConfig): Promise<{ uid: string; nickname: string }> {
   const parsedAuth = parseCookieAuthInput(config.cookie);
+  if (!parsedAuth.hasMusicU && isLoginExpired()) {
+    throw new Error(Widget.i18n("网易云登录已过期，请在模块设置的「模块操作」里点「登录网易云音乐」重新登录"));
+  }
   if (!parsedAuth.hasMusicU) {
     throw new Error(Widget.i18n("请在模块设置中填写包含 MUSIC_U 的网易云音乐 Cookie 后查看个人内容"));
   }

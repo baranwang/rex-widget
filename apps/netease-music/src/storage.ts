@@ -1,4 +1,4 @@
-import type { ManagedCookieName, SetCookieUpdate } from "./auth";
+import { type ManagedCookieName, parseCookieAuthInput, type SetCookieUpdate, serializeCookiePairs } from "./auth";
 import {
   ACCOUNT_CACHE_TTL_MS,
   ARTIST_AVATAR_CACHE_TTL_MS,
@@ -22,6 +22,10 @@ const KEYS = {
   loginCookie: "ncm:loginCookie",
   /** 上次生效的 Cookie，用来在登录 / 退出 / 改 Cookie 后清掉账号和音频缓存 */
   activeCookie: "ncm:activeCookie",
+  /** 登录 Cookie 上次续期（或登录）的时间戳 */
+  loginRefreshedAt: "ncm:loginRefreshedAt",
+  /** 续期时发现登录已失效、登录 Cookie 已被清掉 */
+  loginExpired: "ncm:loginExpired",
 } as const;
 
 const MAX_STREAM_ENTRIES = 50;
@@ -135,6 +139,11 @@ function withLoginCookie(config: RuntimeConfig): RuntimeConfig {
     removeStorage(KEYS.account);
     removeStorage(KEYS.streams);
     writeStorage(KEYS.activeCookie, effective.cookie);
+    // 新登录或续期换了 MUSIC_U：从现在起重新计时
+    if (effective !== config) {
+      writeStorage(KEYS.loginRefreshedAt, Date.now());
+      removeStorage(KEYS.loginExpired);
+    }
   }
   return effective;
 }
@@ -146,6 +155,25 @@ export function hasLoginCookie(): boolean {
 
 export function clearLoginCookie(): void {
   removeStorage(KEYS.loginCookie);
+}
+
+/** 续期发现登录已失效：清掉登录 Cookie，退回手动填写的 Cookie，并记下以便提示重新登录 */
+export function expireLoginCookie(): void {
+  removeStorage(KEYS.loginCookie);
+  writeStorage(KEYS.loginExpired, true);
+}
+
+export function isLoginExpired(): boolean {
+  return readStorage<unknown>(KEYS.loginExpired) === true;
+}
+
+export function getLoginRefreshedAt(): number | null {
+  const value = Number(readStorage<unknown>(KEYS.loginRefreshedAt));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export function markLoginRefreshed(now = Date.now()): void {
+  writeStorage(KEYS.loginRefreshedAt, now);
 }
 
 export function getRuntimeConfig(): RuntimeConfig {
@@ -226,6 +254,20 @@ export function applyServerCookieUpdate(update: SetCookieUpdate): void {
     }
   }
   writeStorage(KEYS.serverCookies, next);
+  rotateLoginCookie(update.updates.MUSIC_U);
+}
+
+/** 网易云下发了新的 MUSIC_U（续期或轮换）时写回登录 Cookie，否则新值存了也用不上 */
+function rotateLoginCookie(musicU: string | undefined): void {
+  const login = readStorage<string>(KEYS.loginCookie);
+  if (!musicU || typeof login !== "string" || !login.trim()) {
+    return;
+  }
+  const { cookies } = parseCookieAuthInput(login);
+  if (cookies.MUSIC_U === musicU) {
+    return;
+  }
+  writeStorage(KEYS.loginCookie, serializeCookiePairs({ ...cookies, MUSIC_U: musicU }));
 }
 
 export function getCachedAccount(cookieKey: string, now = Date.now()): CachedAccount | null {
