@@ -6,17 +6,16 @@ import {
   type MediaQueryItem,
   proto,
 } from "@media-ref/client";
+import { type MediaRefLead, submitMediaRefLeads } from "@rexnow/mediaref-leads";
 import { chunk } from "es-toolkit";
 import { Fetch } from "../libs/fetch";
 import { Logger } from "../libs/logger";
-import { storage, TTL_1_DAY, TTL_2_HOURS, TTL_7_DAYS } from "../libs/storage";
+import { storage, TTL_1_DAY, TTL_2_HOURS } from "../libs/storage";
 import type { ChartMediaType, ChartPlatform, RawChartItem, ResolvedTmdbRef } from "./types";
 
 const BATCH_GET_MEDIA_URL = "https://api.mediaref.org/mediaref.v1.MediaService/BatchGetMedia";
-const CREATE_CHANGE_REQUEST_URL = "https://api.mediaref.org/mediaref.v1.ChangeRequestService/CreateChangeRequest";
 /** Widget.http timeout, in seconds. */
 const LOOKUP_TIMEOUT_SECONDS = 4;
-const REPORT_TIMEOUT_SECONDS = 3;
 
 const PLATFORM_ENUM: Record<ChartPlatform, string> = {
   tencent: "PLATFORM_TENCENT",
@@ -225,67 +224,22 @@ export async function batchLookupMediaRefTmdb(
 export async function reportChartMediaRefLeads(leads: readonly MediaRefChartLead[], apiKey: string): Promise<void> {
   if (!apiKey || !leads.length) return;
 
-  const uniqueLeads = new Map<string, MediaRefChartLead>();
-  for (const lead of leads) {
-    if (!Number.isInteger(lead.tmdbId) || lead.tmdbId <= 0 || !lead.nativeId.trim()) continue;
-    const isTv = lead.mediaType === "tv";
-    if (
-      isTv &&
-      (lead.season === null || lead.season === undefined || !Number.isInteger(lead.season) || lead.season < 1)
-    ) {
-      continue;
+  const reports: MediaRefLead[] = [];
+  for (const { platform, nativeId, mediaType, tmdbId, season } of leads) {
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0 || !nativeId.trim()) continue;
+    let target: MediaRefLead["target"];
+    if (mediaType === "tv") {
+      if (typeof season !== "number" || !Number.isInteger(season) || season < 1) continue;
+      target = { type: mediaType, id: tmdbId, season };
+    } else {
+      target = { type: mediaType, id: tmdbId };
     }
-    const dedupeKey = `${lead.platform}:${lead.nativeId}:${lead.mediaType}:${lead.tmdbId}:${isTv ? lead.season : "-"}`;
-    if (!uniqueLeads.has(dedupeKey)) {
-      uniqueLeads.set(dedupeKey, lead);
-    }
+    reports.push({
+      target,
+      namespace: platform,
+      nativeId,
+      cacheKey: `charts:mediaref:lead:${platform}:${nativeId}:${mediaType}:${tmdbId}:${mediaType === "tv" ? season : "-"}`,
+    });
   }
-
-  if (!uniqueLeads.size) return;
-
-  const fetch = new Fetch();
-  await Promise.all(
-    [...uniqueLeads.entries()].map(async ([dedupeKey, lead]) => {
-      const leadCacheKey = `charts:mediaref:lead:${dedupeKey}`;
-      try {
-        if (await storage.getJson(leadCacheKey)) return;
-        const isTv = lead.mediaType === "tv";
-        const target = {
-          tmdb: {
-            type: isTv ? "MEDIA_TYPE_TV" : "MEDIA_TYPE_MOVIE",
-            id: lead.tmdbId,
-          },
-        };
-        const segments = isTv ? [{ wholeSeason: { season: lead.season as number, baseline: "tmdb" } }] : [];
-
-        await fetch.post(
-          CREATE_CHANGE_REQUEST_URL,
-          {
-            target,
-            namespace: lead.platform,
-            nativeId: lead.nativeId,
-            variantDescription: "原声",
-            setDefaultVariant: true,
-            segments,
-          },
-          {
-            headers: {
-              "Content-Type": "application/json",
-              "X-API-Key": apiKey,
-            },
-            timeout: REPORT_TIMEOUT_SECONDS,
-            successStatus: [200],
-          },
-        );
-        storage.setJson(leadCacheKey, true, { ttl: TTL_7_DAYS });
-      } catch (error) {
-        storage.setJson(leadCacheKey, true, { ttl: TTL_2_HOURS });
-        logger.error(
-          "MediaRef lead report failed",
-          `${lead.platform}:${lead.nativeId}`,
-          error instanceof Error ? error.message : error,
-        );
-      }
-    }),
-  );
+  await submitMediaRefLeads(reports, apiKey);
 }
