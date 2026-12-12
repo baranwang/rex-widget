@@ -275,7 +275,7 @@ export async function eapiRequest<T extends JsonRecord = JsonRecord>(
 }
 
 /**
- * 扫码 / 验证码登录的 MUSIC_U 到期前续期，返回续期后的配置。
+ * 扫码登录的 MUSIC_U 到期前续期，返回续期后的配置。
  * 新 MUSIC_U 由 eapiRequest 里的 Set-Cookie 处理写回登录 Cookie；
  * 网易云说登录已失效就清掉登录 Cookie，退回手动 Cookie 或匿名。续期失败不影响本次请求。
  */

@@ -1,8 +1,7 @@
 // 直接复用插件里纯函数的 eapi 加密与客户端常量，保证 Worker 和插件用同一套客户端身份
 import { MANAGED_COOKIE_NAMES } from "../../../netease-music/src/auth";
-import { EAPI_CLIENT, EAPI_UA, NCM_EAPI_HOST, NCM_SITE, WEB_UA } from "../../../netease-music/src/constants";
+import { EAPI_CLIENT, EAPI_UA, NCM_EAPI_HOST, NCM_SITE } from "../../../netease-music/src/constants";
 import { encodeEapiPayload } from "../../../netease-music/src/crypto";
-import { encodeWeapiPayload } from "./weapi";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -68,21 +67,6 @@ async function eapiRequest(path: string, payload: JsonRecord): Promise<NeteaseRe
   return readResponse(response);
 }
 
-async function weapiRequest(path: string, payload: JsonRecord): Promise<NeteaseResponse> {
-  const { params, encSecKey } = await encodeWeapiPayload({ ...payload, csrf_token: "" });
-  const response = await fetch(`${NCM_SITE}${path.replace(/^\/api\//, "/weapi/")}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      "user-agent": WEB_UA,
-      referer: `${NCM_SITE}/`,
-      cookie: "os=pc; __remember_me=true",
-    },
-    body: new URLSearchParams({ params, encSecKey }).toString(),
-  });
-  return readResponse(response);
-}
-
 /** 只把插件会用到的 Cookie（MUSIC_U、__csrf、NMTID）交回插件，其余丢弃 */
 export function pickLoginCookie(setCookies: string[]): string | null {
   const picked = new Map<string, string>();
@@ -142,34 +126,4 @@ export async function checkQrLogin(key: string): Promise<QrLoginState> {
     default:
       throw new NeteaseLoginError(apiMessage(body, "检查扫码状态失败"), Number(body.code));
   }
-}
-
-export async function sendLoginCaptcha(phone: string, countryCode: string): Promise<void> {
-  const { body } = await weapiRequest("/api/sms/captcha/sent", {
-    ctcode: countryCode,
-    secrete: "music_middleuser_pclogin",
-    cellphone: phone,
-  });
-  if (body.code !== 200) {
-    throw new NeteaseLoginError(apiMessage(body, "验证码发送失败"), Number(body.code));
-  }
-}
-
-export async function loginWithCaptcha(phone: string, countryCode: string, captcha: string): Promise<string> {
-  const { body, setCookies } = await weapiRequest("/api/w/login/cellphone", {
-    type: "1",
-    https: "true",
-    phone,
-    countrycode: countryCode,
-    captcha,
-    remember: "true",
-  });
-  if (body.code !== 200) {
-    throw new NeteaseLoginError(apiMessage(body, "登录失败，请检查验证码"), Number(body.code));
-  }
-  const cookie = pickLoginCookie(setCookies);
-  if (!cookie) {
-    throw new NeteaseLoginError("登录成功但没有拿到 MUSIC_U，请重试");
-  }
-  return cookie;
 }

@@ -49,7 +49,7 @@ export const MAX_PODCAST_PROGRAMS = 100;
 export const SONG_DETAIL_BATCH_SIZE = 100;
 export const STREAM_CACHE_TTL_MS = 15 * 60 * 1000;
 export const ACCOUNT_CACHE_TTL_MS = 30 * 60 * 1000;
-/** 扫码 / 验证码登录的 MUSIC_U 多久续期一次（远小于网易云下发的有效期，最多一天一次请求） */
+/** 扫码登录的 MUSIC_U 多久续期一次（远小于网易云下发的有效期，最多一天一次请求） */
 export const LOGIN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const GENRE_COVER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const ARTIST_AVATAR_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;

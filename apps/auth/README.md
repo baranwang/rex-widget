@@ -17,7 +17,7 @@ Rex 插件的统一登录服务，部署在 Cloudflare Workers（Hono）。每�
 | `/netease` | `apps/netease-music` | `ncm:loginCookie`（只含 `MUSIC_U`、`__csrf`、`NMTID`） |
 | `/youtube` | `apps/youtube-music`  | `ytm:loginToken`（JSON：`accessToken`、`refreshToken`、`expiresAt`） |
 
-网易云支持扫码登录（eapi，复用 `apps/netease-music` 的加密代码）和手机验证码登录（weapi）。发验证码接口按 IP 限流（`SMS_RATE_LIMIT`，每分钟 5 次）。
+网易云只支持扫码登录（eapi，复用 `apps/netease-music` 的加密代码）。
 
 YouTube Music 走 Google OAuth 设备码流程（Google 不给第三方扫码登录，Rex 的 WebView 也读不到 Google 的 Cookie）：页面显示代码和 `google.com/device` 的二维码，用户在任意设备授权后跳回 Rex。access token 一小时过期，插件快过期时调 `POST /youtube/api/refresh` 续期，client secret 只留在 Worker 里。
 

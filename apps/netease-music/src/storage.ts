@@ -127,7 +127,7 @@ export function normalizePlayerType(value?: string): PlayerTypePreference {
 }
 
 /**
- * 扫码 / 验证码登录写入的 Cookie 优先于手动填写的 Cookie。
+ * 扫码登录写入的 Cookie 优先于手动填写的 Cookie。
  * 每条读取路径都经过这里：生效 Cookie 一变（登录、退出、改 Cookie）就清掉账号和音频缓存，
  * 因为音频缓存的 key 不含账号，否则登录后可能继续拿到之前的试听地址。
  */
