@@ -6,6 +6,7 @@ import {
   proto,
   resolveEpisode,
 } from "@media-ref/client";
+import { type MediaRefLead, submitMediaRefLeads } from "@rexnow/mediaref-leads";
 import {
   collectionProviderIdString,
   generateProviderIdString,
@@ -15,11 +16,10 @@ import {
 import SHA1 from "crypto-js/sha1.js";
 import type { MediaType } from "../libs/constants";
 import { Fetch } from "../libs/fetch";
-import { storage, TTL_1_DAY, TTL_2_HOURS, TTL_7_DAYS } from "../libs/storage";
+import { TTL_1_DAY } from "../libs/storage";
 import type { GetEpisodeParam } from "../scrapers";
 
 const GET_MEDIA_URL = "https://api.mediaref.org/mediaref.v1.MediaService/GetMedia";
-const CREATE_CHANGE_REQUEST_URL = "https://api.mediaref.org/mediaref.v1.ChangeRequestService/CreateChangeRequest";
 /** Widget.http timeout, in seconds. */
 const TIMEOUT_SECONDS = 3;
 
@@ -226,49 +226,34 @@ export const reportMediaRefLeads = async ({
   skipProviders,
 }: MediaRefLeadParams): Promise<void> => {
   if (!apiKey || !Number.isInteger(tmdbId)) return;
-  const isTv = type === "tv";
-  if (isTv && (season === null || season === undefined || episode === undefined)) return;
-  const segments = isTv ? [{ wholeSeason: { season, baseline: "tmdb" } }] : [];
+  let target: MediaRefLead["target"];
+  if (type === "tv") {
+    if (season === null || season === undefined || episode === undefined) return;
+    target = { type, id: tmdbId, season };
+  } else {
+    target = { type, id: tmdbId };
+  }
 
-  const verified = new Map<string, { namespace: string; nativeId: string }>();
+  const verified: { namespace: string; nativeId: string }[] = [];
   for (const { provider, idString } of platforms) {
     if (skipProviders.includes(provider)) continue;
-    const nativeId = findHit(provider, idString, episodes, isTv ? episode : undefined)
+    const nativeId = findHit(provider, idString, episodes, type === "tv" ? episode : undefined)
       ? toNativeId(provider, idString)
       : null;
     if (!nativeId) continue;
-    verified.set(`${provider}:${nativeId}`, { namespace: provider, nativeId });
+    verified.push({ namespace: provider, nativeId });
   }
-  if (!verified.size) return;
+  if (!verified.length) return;
 
-  const leads = [
-    { namespace: "douban", nativeId: doubanId },
-    ...[...verified.values()].map((lead) => ({ ...lead, variantDescription: "原声", setDefaultVariant: true })),
-  ];
-  const target = { tmdb: { type: isTv ? "MEDIA_TYPE_TV" : "MEDIA_TYPE_MOVIE", id: tmdbId } };
-  const fetch = new Fetch();
-
-  await Promise.all(
-    leads.map(async (lead) => {
-      const leadKey = `${type}:${tmdbId}:${isTv ? season : "-"}:${lead.namespace}:${lead.nativeId}`;
-      const cacheKey = `mediaref:lead:${leadKey}`;
-      try {
-        if (await storage.getJson(cacheKey)) return;
-        await fetch.post(
-          CREATE_CHANGE_REQUEST_URL,
-          { target, ...lead, segments, taskId: leadTaskId(leadKey) },
-          {
-            headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
-            timeout: TIMEOUT_SECONDS,
-            successStatus: [200],
-          },
-        );
-        storage.setJson(cacheKey, true, { ttl: TTL_7_DAYS });
-      } catch (error) {
-        // 失败（限额、被拒、超时）2 小时后再试，免得反复打满限额。
-        storage.setJson(cacheKey, true, { ttl: TTL_2_HOURS });
-        console.error("MediaRef lead report failed", lead, error instanceof Error ? error.message : error);
-      }
-    }),
-  );
+  const leads = [{ namespace: "douban", nativeId: doubanId }, ...verified].map(({ namespace, nativeId }) => {
+    const leadKey = `${type}:${tmdbId}:${type === "tv" ? season : "-"}:${namespace}:${nativeId}`;
+    return {
+      target,
+      namespace,
+      nativeId,
+      cacheKey: `mediaref:lead:${leadKey}`,
+      createTaskId: () => leadTaskId(leadKey),
+    };
+  });
+  await submitMediaRefLeads(leads, apiKey);
 };
