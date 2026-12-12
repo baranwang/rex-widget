@@ -1,4 +1,4 @@
-import { getQueryParam } from "./auth";
+import { getQueryParam, parseCookieAuthInput, sha1 } from "./auth";
 import {
   type AudioFormatPreference,
   LYRICS_CACHE_TTL_MS,
@@ -20,6 +20,7 @@ const KEYS = {
   radioSeeds: "ytm:radioSeeds",
   /** 由 apps/auth 登录页通过 rex://module-kv 直接写入 */
   loginToken: "ytm:loginToken",
+  activeLogin: "ytm:activeLogin",
   /** 续期时发现登录已失效、登录令牌已被清掉 */
   loginExpired: "ytm:loginExpired",
 } as const;
@@ -33,8 +34,8 @@ const MAX_RADIO_SEEDS = 12;
 
 export interface RuntimeConfig {
   cookie: string;
-  /** 登录得到的 OAuth access token，优先于 cookie；不落进 ytm:config */
   accessToken: string;
+  sessionId: string;
   language: string;
   audioFormat: AudioFormatPreference;
   playerType: PlayerTypePreference;
@@ -79,7 +80,12 @@ export interface LoginToken {
   expiresAt: number;
 }
 
-type StoredConfig = Omit<RuntimeConfig, "accessToken">;
+interface ActiveLogin {
+  sessionId: string;
+  key: string;
+}
+
+type StoredConfig = Omit<RuntimeConfig, "accessToken" | "sessionId">;
 
 const DEFAULT_CONFIG: StoredConfig = {
   cookie: "",
@@ -150,35 +156,71 @@ export function getLoginToken(): LoginToken | null {
   };
 }
 
-export function setLoginToken(token: LoginToken): void {
-  writeStorage(KEYS.loginToken, token);
+function loginKey(cookie: string, token: LoginToken | null): string {
+  if (parseCookieAuthInput(cookie).hasSapisid) return `cookie:${sha1(cookie)}`;
+  return token ? `token:${sha1(JSON.stringify(token))}` : "anonymous";
+}
+
+function withLoginToken(config: StoredConfig): RuntimeConfig {
+  const token = getLoginToken();
+  const key = loginKey(config.cookie, token);
+  const active = readStorage<ActiveLogin>(KEYS.activeLogin);
+  const accessToken = token?.accessToken ?? "";
+  if (token && isLoginExpired()) removeStorage(KEYS.loginExpired);
+  if (active?.key === key) return { ...config, accessToken, sessionId: active.sessionId };
+
+  const sessionId = `${Date.now()}-${Math.random()}`;
+  for (const cache of [
+    KEYS.tokens,
+    KEYS.searchSeen,
+    KEYS.streams,
+    KEYS.lyrics,
+    KEYS.songMeta,
+    KEYS.lastPlayed,
+    KEYS.radioSeeds,
+  ]) {
+    removeStorage(cache);
+  }
+  writeStorage(KEYS.activeLogin, { sessionId, key });
+  return { ...config, accessToken, sessionId };
+}
+
+export function currentLoginToken(config: RuntimeConfig): LoginToken | null {
+  const active = readStorage<ActiveLogin>(KEYS.activeLogin);
+  const token = getLoginToken();
+  if (active?.sessionId !== config.sessionId || active.key !== loginKey(readStoredConfig().cookie, token)) {
+    throw new Error(Widget.i18n("登录状态已变化，请重试"));
+  }
+  return token;
 }
 
 export function clearLoginToken(): void {
   removeStorage(KEYS.loginToken);
   removeStorage(KEYS.loginExpired);
+  getRuntimeConfig();
 }
 
-/** 登录已失效：清掉登录令牌，退回手动填写的 Cookie，并记下以便提示重新登录 */
-export function expireLoginToken(): void {
-  removeStorage(KEYS.loginToken);
-  writeStorage(KEYS.loginExpired, true);
-}
-
-/** access token 被拒：保留 refresh token，让下次请求先续期 */
-export function invalidateAccessToken(): void {
-  const token = getLoginToken();
-  if (token) {
-    setLoginToken({ ...token, expiresAt: 0 });
+export function updateLoginToken(config: RuntimeConfig, expected: LoginToken, next: LoginToken | null): RuntimeConfig {
+  const current = currentLoginToken(config);
+  if (
+    current?.accessToken !== expected.accessToken ||
+    current.refreshToken !== expected.refreshToken ||
+    current.expiresAt !== expected.expiresAt
+  ) {
+    return { ...config, accessToken: current?.accessToken ?? "" };
   }
+  if (!next) {
+    removeStorage(KEYS.loginToken);
+    writeStorage(KEYS.loginExpired, true);
+    return getRuntimeConfig();
+  }
+  writeStorage(KEYS.loginToken, next);
+  writeStorage(KEYS.activeLogin, { sessionId: config.sessionId, key: loginKey(config.cookie, next) });
+  return { ...config, accessToken: next.accessToken };
 }
 
 export function isLoginExpired(): boolean {
   return readStorage<unknown>(KEYS.loginExpired) === true;
-}
-
-function withLoginToken(config: StoredConfig): RuntimeConfig {
-  return { ...config, accessToken: getLoginToken()?.accessToken ?? "" };
 }
 
 export function getRuntimeConfig(): RuntimeConfig {
@@ -259,7 +301,8 @@ export function getContinuationToken(scope: string, page: number): string | null
   return typeof token === "string" && token ? token : null;
 }
 
-export function setContinuationToken(scope: string, nextPage: number, token: string): void {
+export function setContinuationToken(config: RuntimeConfig, scope: string, nextPage: number, token: string): void {
+  currentLoginToken(config);
   if (!token || nextPage <= 1) {
     return;
   }
@@ -278,7 +321,8 @@ export function setContinuationToken(scope: string, nextPage: number, token: str
   writeStorage(KEYS.tokens, map);
 }
 
-export function clearContinuationTokens(scope: string): void {
+export function clearContinuationTokens(config: RuntimeConfig, scope: string): void {
+  currentLoginToken(config);
   const existing = readStorage<Record<string, string>>(KEYS.tokens);
   if (!existing || typeof existing !== "object") {
     return;
@@ -304,7 +348,8 @@ export function getSearchSeenIds(scope: string): Set<string> {
   return new Set(Array.isArray(list) ? list.filter((id): id is string => typeof id === "string") : []);
 }
 
-export function setSearchSeenIds(scope: string, ids: string[]): void {
+export function setSearchSeenIds(config: RuntimeConfig, scope: string, ids: string[]): void {
+  currentLoginToken(config);
   const existing = readStorage<Record<string, string[]>>(KEYS.searchSeen);
   const map: Record<string, string[]> = existing && typeof existing === "object" ? { ...existing } : {};
   delete map[scope];
@@ -351,14 +396,15 @@ export function getCachedStream(
 }
 
 export function setCachedStream(
+  config: RuntimeConfig,
   videoId: string,
-  audioFormat: AudioFormatPreference,
   stream: Omit<CachedAudioStream, "cachedAt">,
   now = Date.now(),
 ): void {
+  currentLoginToken(config);
   const existing = readStorage<Record<string, CachedAudioStream>>(KEYS.streams);
   const map: Record<string, CachedAudioStream> = existing && typeof existing === "object" ? { ...existing } : {};
-  const key = `${videoId}:${audioFormat}`;
+  const key = `${videoId}:${config.audioFormat}`;
   delete map[key];
   map[key] = { ...stream, cachedAt: now };
 
@@ -376,7 +422,8 @@ export function getLastPlayedVideoId(): string {
   return typeof value === "string" ? value : "";
 }
 
-export function setLastPlayedVideoId(videoId: string): void {
+export function setLastPlayedVideoId(config: RuntimeConfig, videoId: string): void {
+  currentLoginToken(config);
   if (!videoId) {
     return;
   }
@@ -391,7 +438,8 @@ export function getRadioSeeds(): string[] {
   return seeds.filter((id): id is string => typeof id === "string" && id.length > 0);
 }
 
-export function rememberRadioSeeds(videoIds: string[]): void {
+export function rememberRadioSeeds(config: RuntimeConfig, videoIds: string[]): void {
+  currentLoginToken(config);
   const valid = videoIds.filter((id) => typeof id === "string" && id.length > 0);
   if (!valid.length) {
     return;
@@ -400,7 +448,8 @@ export function rememberRadioSeeds(videoIds: string[]): void {
   writeStorage(KEYS.radioSeeds, merged);
 }
 
-export function cacheSongMetaList(items: VideoItem[]): void {
+export function cacheSongMetaList(config: RuntimeConfig, items: VideoItem[]): void {
+  currentLoginToken(config);
   const songs = items.filter((item) => item.mediaType === "song" && typeof item.id === "string" && item.id);
   if (!songs.length) {
     return;
@@ -455,7 +504,8 @@ export function getCachedLyrics(cacheKey: string): CachedLyrics | null {
   return entry;
 }
 
-export function setCachedLyrics(cacheKey: string, entry: Omit<CachedLyrics, "cachedAt">): void {
+export function setCachedLyrics(config: RuntimeConfig, cacheKey: string, entry: Omit<CachedLyrics, "cachedAt">): void {
+  currentLoginToken(config);
   if (!entry.syncedLrc && !entry.plainText) {
     return;
   }

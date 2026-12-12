@@ -74,6 +74,7 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     退出登录: "Log Out",
     "当前没有登录 YouTube Music": "Not signed in to YouTube Music",
     已退出登录: "Logged out",
+    "登录状态已变化，请重试": "Your sign-in has changed. Please try again.",
     "YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录":
       "Your YouTube Music sign-in has expired; use “Log in to YouTube Music” under Module Actions to sign in again",
     "YouTube Music 登录续期失败，请稍后重试": "Couldn't renew your YouTube Music sign-in; please try again later",
@@ -160,6 +161,7 @@ export const WIDGET_I18N: NonNullable<WidgetMetadata["i18n"]> = {
     退出登录: "登出",
     "当前没有登录 YouTube Music": "目前沒有登入 YouTube Music",
     已退出登录: "已登出",
+    "登录状态已变化，请重试": "登入狀態已變更，請重試",
     "YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录":
       "YouTube Music 登入已失效，請在模組設定的「模組操作」裡點「登入 YouTube Music」重新登入",
     "YouTube Music 登录续期失败，请稍后重试": "YouTube Music 登入續期失敗，請稍後重試",

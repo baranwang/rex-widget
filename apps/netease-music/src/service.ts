@@ -6,11 +6,12 @@ import {
   fetchSongDetails,
   fetchSongDynamicCover,
   fetchSongLyric,
-  refreshLoginIfDue,
   resolveAccountUid,
   resolveAudioStream,
+  runWithLogin,
   scrobbleSong,
   webRequest,
+  withLogin,
 } from "./client";
 import {
   ARTIST_AREA_CODES,
@@ -74,10 +75,8 @@ import {
   cacheSongMetaList,
   getCachedGenreCovers,
   getCachedSongMeta,
-  getRuntimeConfig,
   type RuntimeConfig,
   setCachedGenreCovers,
-  syncRuntimeConfig,
   type TrackCacheHint,
 } from "./storage";
 
@@ -94,10 +93,17 @@ interface PaginationParams {
   offset?: string;
 }
 
-/** 每个入口统一从这里拿配置：同步全局参数，必要时顺手续期登录 Cookie */
-async function loadConfig(params?: CommonGlobalParams): Promise<RuntimeConfig> {
-  return refreshLoginIfDue(syncRuntimeConfig(params));
-}
+export const handleHome = withLogin(loadHome);
+export const handleBanners = withLogin(loadBanners);
+export const handleCharts = withLogin(loadCharts);
+export const handleNewReleases = withLogin(loadNewReleases);
+export const handleGenres = withLogin(loadGenres);
+export const handleRadios = withLogin(loadRadios);
+export const handlePodcasts = withLogin(loadPodcasts);
+export const handleArtists = withLogin(loadArtists);
+export const handleLibrary = withLogin(loadLibrary);
+export const handleSearch = withLogin(loadSearch);
+export const handleSubtitle = withLogin(loadSubtitle);
 
 function parsePage(page?: string): number {
   const parsed = Number(page);
@@ -150,8 +156,8 @@ function buildTrackHints(tracks: readonly NcmTrackRef[]): TrackCacheHint[] {
   }));
 }
 
-function cacheTracks(tracks: readonly NcmTrackRef[], items: VideoItem[]): void {
-  cacheSongMetaList(items, buildTrackHints(tracks));
+function cacheTracks(config: RuntimeConfig, tracks: readonly NcmTrackRef[], items: VideoItem[]): void {
+  cacheSongMetaList(config, items, buildTrackHints(tracks));
 }
 
 async function fetchPlaylistTracks(
@@ -239,10 +245,10 @@ async function fetchDjRadioWithPrograms(
   return { radio, programs };
 }
 
-export async function handleHome(
+async function loadHome(
   params: CommonGlobalParams & PaginationParams & { filter?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const filter = (params.filter || "all") as "all" | "daily" | "history_daily" | "highquality" | "songs" | "playlists";
   const hasCookie = parseCookieAuthInput(config.cookie).hasMusicU;
 
@@ -256,7 +262,7 @@ export async function handleHome(
       .map(parseTrack)
       .filter((item): item is NcmTrackRef => item !== null);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return sliceByPage(items, params);
   }
 
@@ -283,7 +289,7 @@ export async function handleHome(
       .map(parseTrack)
       .filter((item): item is NcmTrackRef => item !== null);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return sliceByPage(items, params);
   }
 
@@ -387,7 +393,7 @@ export async function handleHome(
   }
 
   const deduped = dedupeVideoItems(out);
-  cacheTracks(allTracks, deduped);
+  cacheTracks(config, allTracks, deduped);
   return sliceByPage(deduped, params);
 }
 
@@ -419,10 +425,10 @@ function attachBannerMedia(item: VideoItem, bannerImage: string | undefined, typ
   };
 }
 
-export async function handleBanners(
+async function loadBanners(
   params: CommonGlobalParams & PaginationParams & { clientType?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const clientType = normalizeBannerClientType(params.clientType);
 
   const response = await eapiRequest<{ banners?: RawBannerItem[] }>("/api/v2/banner/get", { clientType }, config);
@@ -585,14 +591,14 @@ export async function handleBanners(
   }
 
   const deduped = dedupeVideoItems(out);
-  cacheTracks(allTracks, deduped);
+  cacheTracks(config, allTracks, deduped);
   return sliceByPage(deduped, params);
 }
 
-export async function handleCharts(
+async function loadCharts(
   params: CommonGlobalParams & PaginationParams & { category?: string; artistArea?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const category = (params.category || "all") as "all" | "official" | "global" | "artists";
 
   if (category === "artists") {
@@ -627,10 +633,10 @@ export async function handleCharts(
   return sliceByPage(dedupeVideoItems(playlists.map(toRexPlaylist)), params);
 }
 
-export async function handleNewReleases(
+async function loadNewReleases(
   params: CommonGlobalParams & PaginationParams & { category?: string; area?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const category = (params.category || "albums") as "albums" | "songs";
   const area = normalizeReleaseArea(params.area);
   const offset = resolveOffset(params);
@@ -647,7 +653,7 @@ export async function handleNewReleases(
       .map(parseTrack)
       .filter((item): item is NcmTrackRef => item !== null);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return items.slice(offset, offset + DEFAULT_PAGE_SIZE);
   }
 
@@ -725,7 +731,7 @@ async function fetchCuratedGenreCovers(config: RuntimeConfig): Promise<Record<st
   }
 
   if (Object.keys(newlyFetched).length) {
-    setCachedGenreCovers(newlyFetched);
+    setCachedGenreCovers(config, newlyFetched);
   }
   return covers;
 }
@@ -765,7 +771,7 @@ async function hydrateArtistsFromTracks(tracks: readonly NcmTrackRef[], config: 
   });
 
   if (Object.keys(knownAvatars).length) {
-    cacheArtistAvatars(knownAvatars);
+    cacheArtistAvatars(config, knownAvatars);
   }
   return dedupeVideoItems(enriched);
 }
@@ -796,7 +802,7 @@ async function fetchCuratedCategoryArtists(
         for (const artist of artists) {
           if (artist.imageUrl) avatars[artist.id] = artist.imageUrl;
         }
-        cacheArtistAvatars(avatars);
+        cacheArtistAvatars(config, avatars);
         return dedupeVideoItems(artists.map((a) => toRexArtist(a)));
       }
     } catch {
@@ -826,7 +832,7 @@ async function fetchCuratedCategoryArtists(
         for (const artist of artists) {
           if (artist.imageUrl) avatars[artist.id] = artist.imageUrl;
         }
-        cacheArtistAvatars(avatars);
+        cacheArtistAvatars(config, avatars);
         return dedupeVideoItems(artists.map((a) => toRexArtist(a)));
       }
     } catch {
@@ -837,10 +843,10 @@ async function fetchCuratedCategoryArtists(
   return null;
 }
 
-export async function handleGenres(
+async function loadGenres(
   params: CommonGlobalParams & PaginationParams & { genreId?: string; section?: string; source?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const rawGenreId = stripPrefix((params.genreId || "").trim(), LINK_PREFIX.genre);
 
   if (!rawGenreId) {
@@ -915,7 +921,7 @@ export async function handleGenres(
         .map(parseTrack)
         .filter((item): item is NcmTrackRef => item !== null);
       const items = dedupeVideoItems(tracks.map(toRexSong));
-      cacheTracks(tracks, items);
+      cacheTracks(config, tracks, items);
       return items;
     }
 
@@ -991,7 +997,7 @@ export async function handleGenres(
         return sliceByPage(artists, params);
       }
       const items = dedupeVideoItems(tracks.map(toRexSong));
-      cacheTracks(tracks, items);
+      cacheTracks(config, tracks, items);
       return sliceByPage(items, params);
     }
     return sliceByPage(dedupeVideoItems(playlists.map(toRexPlaylist)), params);
@@ -1023,7 +1029,7 @@ export async function handleGenres(
       return hydrateArtistsFromTracks(tracks, config);
     }
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return items;
   }
 
@@ -1110,10 +1116,10 @@ const FM_MODE_MAP: Record<string, { mode: string; subMode: string }> = {
   "fm:SCENE_NIGHT": { mode: "SCENE_RCMD", subMode: "NIGHT_EMO" },
 };
 
-export async function handleRadios(
+async function loadRadios(
   params: CommonGlobalParams & PaginationParams & { radioId?: string; section?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const rawRadioId = stripPrefix((params.radioId || "").trim(), LINK_PREFIX.radio);
 
   if (!rawRadioId) {
@@ -1240,7 +1246,7 @@ export async function handleRadios(
   } else if (rawRadioId.startsWith("dj:") && isValidNumericId(rawRadioId.slice(3))) {
     const { programs } = await fetchDjRadioWithPrograms(rawRadioId.slice(3), config, 60);
     const items = dedupeVideoItems(programs.map(toRexDjProgram));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return sliceByPage(items, params);
   } else if (isValidNumericId(rawRadioId)) {
     tracks = (await fetchPlaylistTracks(rawRadioId, config, 60)).tracks;
@@ -1270,14 +1276,14 @@ export async function handleRadios(
   }
 
   const items = dedupeVideoItems(tracks.map(toRexSong));
-  cacheTracks(tracks, items);
+  cacheTracks(config, tracks, items);
   return sliceByPage(items, params);
 }
 
-export async function handlePodcasts(
+async function loadPodcasts(
   params: CommonGlobalParams & PaginationParams & { category?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const category = (params.category || "recommend") as "recommend" | "hot" | "toplist_hot" | "toplist_new" | "programs";
   const offset = resolveOffset(params);
 
@@ -1291,7 +1297,7 @@ export async function handlePodcasts(
       .map((entry) => parseDjProgram(entry?.program))
       .filter((item): item is NcmDjProgramRef => item !== null);
     const items = dedupeVideoItems(programs.map(toRexDjProgram));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return items;
   }
 
@@ -1327,11 +1333,11 @@ export async function handlePodcasts(
   return sliceByPage(dedupeVideoItems(radios.map(toRexDjRadio)), params);
 }
 
-export async function handleArtists(
+async function loadArtists(
   params: CommonGlobalParams &
     PaginationParams & { peopleId?: string; section?: string; area?: string; artistType?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const peopleId = (params.peopleId || "").trim();
   const offset = resolveOffset(params);
 
@@ -1455,7 +1461,7 @@ export async function handleArtists(
       .filter((item): item is NcmTrackRef => item !== null);
     if (tracks.length) {
       const items = dedupeVideoItems(tracks.map(toRexSong));
-      cacheTracks(tracks, items);
+      cacheTracks(config, tracks, items);
       return items.slice(0, DEFAULT_PAGE_SIZE);
     }
   }
@@ -1470,14 +1476,14 @@ export async function handleArtists(
     .map(parseTrack)
     .filter((item): item is NcmTrackRef => item !== null);
   const items = dedupeVideoItems(tracks.map(toRexSong));
-  cacheTracks(tracks, items);
+  cacheTracks(config, tracks, items);
   return items;
 }
 
-export async function handleLibrary(
+async function loadLibrary(
   params: CommonGlobalParams & PaginationParams & { tab?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const tab = (params.tab || "liked") as
     | "liked"
     | "playlists"
@@ -1504,7 +1510,7 @@ export async function handleLibrary(
       .map((entry) => parseTrack(entry?.data))
       .filter((item): item is NcmTrackRef => item !== null);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return sliceByPage(items, params);
   }
 
@@ -1598,7 +1604,7 @@ export async function handleLibrary(
       }
     }
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return items;
   }
 
@@ -1613,7 +1619,7 @@ export async function handleLibrary(
       .map((entry) => parseTrack(entry?.song))
       .filter((item): item is NcmTrackRef => item !== null);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return sliceByPage(items, params);
   }
 
@@ -1637,7 +1643,7 @@ export async function handleLibrary(
   }
   const { tracks } = await fetchPlaylistTracks(likedId, config, MAX_PLAYLIST_TRACKS);
   const items = dedupeVideoItems(tracks.map(toRexSong));
-  cacheTracks(tracks, items);
+  cacheTracks(config, tracks, items);
   return sliceByPage(items, params);
 }
 
@@ -1683,10 +1689,10 @@ async function fetchHotSearchItems(params: PaginationParams, config: RuntimeConf
   }
 }
 
-export async function handleSearch(
+async function loadSearch(
   params: CommonGlobalParams & PaginationParams & { keyword?: string; kind?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const keyword = (params.keyword || "").trim();
   if (!keyword) {
     return fetchHotSearchItems(params, config);
@@ -1705,7 +1711,7 @@ export async function handleSearch(
       .map((entry) => parseDjProgram(entry?.baseInfo))
       .filter((item): item is NcmDjProgramRef => item !== null);
     const items = dedupeVideoItems(programs.map(toRexDjProgram));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return items;
   }
 
@@ -1775,7 +1781,7 @@ export async function handleSearch(
       }
 
       const deduped = dedupeVideoItems(out);
-      cacheTracks(tracks, deduped);
+      cacheTracks(config, tracks, deduped);
       return deduped;
     }
 
@@ -1791,7 +1797,7 @@ export async function handleSearch(
       .map(parseTrack)
       .filter((item): item is NcmTrackRef => item !== null);
     const items = dedupeVideoItems(songs.map(toRexSong));
-    cacheTracks(songs, items);
+    cacheTracks(config, songs, items);
     return items;
   }
 
@@ -1832,7 +1838,7 @@ export async function handleSearch(
       items.push(rexItem);
     }
     const deduped = dedupeVideoItems(items);
-    cacheTracks(tracks, deduped);
+    cacheTracks(config, tracks, deduped);
     return deduped;
   }
   if (kind === "albums") {
@@ -1871,7 +1877,7 @@ async function fetchSimilarSongs(songId: string, config: RuntimeConfig): Promise
       .map(parseTrack)
       .filter((item): item is NcmTrackRef => item !== null && item.id !== songId);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheTracks(tracks, items);
+    cacheTracks(config, tracks, items);
     return items;
   } catch {
     return [];
@@ -1916,7 +1922,7 @@ async function loadSongDetail(songId: string, config: RuntimeConfig): Promise<Vi
 
   if (!cachedMeta && fetchedMeta) {
     const rexItem = toRexSong(fetchedMeta);
-    cacheTracks([fetchedMeta], [rexItem]);
+    cacheTracks(config, [fetchedMeta], [rexItem]);
     cachedMeta = {
       id: songId,
       title: rexItem.title,
@@ -1983,7 +1989,7 @@ async function loadAlbumDetail(albumId: string, config: RuntimeConfig): Promise<
     }));
 
   const rexTracks = rawSongs.map(toRexSong);
-  cacheTracks(rawSongs, rexTracks);
+  cacheTracks(config, rawSongs, rexTracks);
 
   const artistNames = album.artists
     .map((a) => a.name)
@@ -2015,7 +2021,7 @@ async function loadPlaylistDetail(playlistId: string, config: RuntimeConfig): Pr
     fetchRelatedPlaylists(playlistId, config),
   ]);
   const rexTracks = tracks.map(toRexSong);
-  cacheTracks(tracks, rexTracks);
+  cacheTracks(config, tracks, rexTracks);
   const genreItems = toRexGenreItems(playlist.tags);
 
   return {
@@ -2036,7 +2042,7 @@ async function loadPlaylistDetail(playlistId: string, config: RuntimeConfig): Pr
 async function loadPodcastDetail(radioId: string, config: RuntimeConfig): Promise<VideoItem> {
   const { radio, programs } = await fetchDjRadioWithPrograms(radioId, config, MAX_PODCAST_PROGRAMS);
   const rexTracks = programs.map(toRexDjProgram);
-  cacheSongMetaList(rexTracks);
+  cacheSongMetaList(config, rexTracks);
   const subtitleParts = [radio.host || "", radio.category || ""].filter(Boolean);
   const subtitle = subtitleParts.join(" · ") || undefined;
 
@@ -2064,7 +2070,7 @@ async function loadHotSearchDetail(keyword: string, config: RuntimeConfig): Prom
     .map(parseTrack)
     .filter((item): item is NcmTrackRef => item !== null);
   const rexTracks = dedupeVideoItems(tracks.map(toRexSong));
-  cacheTracks(tracks, rexTracks);
+  cacheTracks(config, tracks, rexTracks);
   const cover = rexTracks[0]?.posterPath || rexTracks[0]?.coverUrl;
 
   return {
@@ -2084,21 +2090,13 @@ export async function handleDetail(link: string): Promise<VideoItem> {
   if (!parsed) {
     throw new Error(`${Widget.i18n("无法识别的详情链接")}: ${link}`);
   }
-  const config = await refreshLoginIfDue(getRuntimeConfig());
-
-  if (parsed.kind === "song") {
-    return loadSongDetail(parsed.id, config);
-  }
-  if (parsed.kind === "album") {
-    return loadAlbumDetail(parsed.id, config);
-  }
-  if (parsed.kind === "dj") {
-    return loadPodcastDetail(parsed.id, config);
-  }
-  if (parsed.kind === "hot") {
-    return loadHotSearchDetail(parsed.keyword, config);
-  }
-  return loadPlaylistDetail(parsed.id, config);
+  return runWithLogin(undefined, (config) => {
+    if (parsed.kind === "song") return loadSongDetail(parsed.id, config);
+    if (parsed.kind === "album") return loadAlbumDetail(parsed.id, config);
+    if (parsed.kind === "dj") return loadPodcastDetail(parsed.id, config);
+    if (parsed.kind === "hot") return loadHotSearchDetail(parsed.keyword, config);
+    return loadPlaylistDetail(parsed.id, config);
+  });
 }
 
 function resolveSongIdFromSubtitleParams(params: { id?: string; link?: string }): string {
@@ -2119,7 +2117,7 @@ function resolveSongIdFromSubtitleParams(params: { id?: string; link?: string })
   return "";
 }
 
-export async function handleSubtitle(
+async function loadSubtitle(
   params: CommonGlobalParams & {
     id?: string;
     link?: string;
@@ -2127,8 +2125,8 @@ export async function handleSubtitle(
     seriesName?: string;
     episodeName?: string;
   },
+  config: RuntimeConfig,
 ): Promise<SubtitleItem[]> {
-  const config = await loadConfig(params);
   let songId = resolveSongIdFromSubtitleParams(params);
 
   if (!songId) {

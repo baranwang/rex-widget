@@ -17,16 +17,15 @@ import { findAll, imageOf, type JsonRecord, secondsOf, textOf, type YtmTrackRef 
 import {
   type CachedAudioStream,
   clearCachedVisitorData,
-  expireLoginToken,
+  currentLoginToken,
   getCachedStream,
   getCachedVisitorData,
-  getLoginToken,
-  invalidateAccessToken,
   type LoginToken,
   type RuntimeConfig,
   setCachedStream,
   setCachedVisitorData,
-  setLoginToken,
+  syncRuntimeConfig,
+  updateLoginToken,
 } from "./storage";
 
 interface AdaptiveFormat {
@@ -66,7 +65,7 @@ interface PlayerResponse {
 }
 
 function isHttp401Error(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = error && typeof error === "object" && "message" in error ? String(error.message) : String(error);
   return /^HTTP\s+401\b/i.test(message);
 }
 
@@ -76,14 +75,14 @@ function isHttp401Error(error: unknown): boolean {
  * 但 access token 已过期时这次先不带它，免得过期令牌换来 401 把还有效的 refresh token 一起删掉。
  */
 export async function refreshLoginIfDue(config: RuntimeConfig, now = Date.now()): Promise<RuntimeConfig> {
-  const token = getLoginToken();
+  const token = currentLoginToken(config);
   if (!token || token.expiresAt - LOGIN_REFRESH_MARGIN_MS > now) {
-    return config;
+    return { ...config, accessToken: token?.accessToken ?? "" };
   }
   if (!token.refreshToken) {
-    expireLoginToken();
-    return { ...config, accessToken: "" };
+    return updateLoginToken(config, token, null);
   }
+  let next: Partial<LoginToken> | undefined;
   try {
     const response = await Widget.http.request<Partial<LoginToken>>({
       url: YOUTUBE_LOGIN_REFRESH_URL,
@@ -92,24 +91,41 @@ export async function refreshLoginIfDue(config: RuntimeConfig, now = Date.now())
       data: { refreshToken: token.refreshToken },
       timeout: 10,
     });
-    const next = response.data;
-    if (typeof next?.accessToken !== "string" || !next.accessToken) {
-      return config;
-    }
-    setLoginToken({
-      accessToken: next.accessToken,
-      refreshToken: typeof next.refreshToken === "string" && next.refreshToken ? next.refreshToken : token.refreshToken,
-      expiresAt: Number(next.expiresAt) || now + 60 * 60 * 1000,
-    });
-    return { ...config, accessToken: next.accessToken };
+    next = response.data;
   } catch (error) {
     if (isHttp401Error(error)) {
-      expireLoginToken();
-      return { ...config, accessToken: "" };
+      return updateLoginToken(config, token, null);
     }
     console.warn("refreshing YouTube Music login failed:", error instanceof Error ? error.message : String(error));
-    return token.expiresAt > now ? config : { ...config, accessToken: "" };
   }
+  if (typeof next?.accessToken !== "string" || !next.accessToken) {
+    const current = currentLoginToken(config);
+    return { ...config, accessToken: current && current.expiresAt > now ? current.accessToken : "" };
+  }
+  return updateLoginToken(config, token, {
+    accessToken: next.accessToken,
+    refreshToken: typeof next.refreshToken === "string" && next.refreshToken ? next.refreshToken : token.refreshToken,
+    expiresAt: Number(next.expiresAt) || now + 60 * 60 * 1000,
+  });
+}
+
+type GlobalParams = Parameters<typeof syncRuntimeConfig>[0];
+
+export async function runWithLogin<Result>(
+  params: GlobalParams,
+  load: (config: RuntimeConfig) => Promise<Result>,
+): Promise<Result> {
+  const config = await refreshLoginIfDue(syncRuntimeConfig(params));
+  currentLoginToken(config);
+  const result = await load(config);
+  currentLoginToken(config);
+  return result;
+}
+
+export function withLogin<Params extends GlobalParams, Result>(
+  load: (params: Params, config: RuntimeConfig) => Promise<Result>,
+) {
+  return (params: Params) => runWithLogin(params, (config) => load(params, config));
 }
 
 export async function callInnertube<T = JsonRecord>(
@@ -120,7 +136,15 @@ export async function callInnertube<T = JsonRecord>(
   timeoutSeconds = 20,
   retriedLogin = false,
 ): Promise<T> {
-  const auth = profile.anonymous ? {} : buildAccountAuthHeaders(config, Boolean(profile.loginToken), YTM_SITE);
+  const token = currentLoginToken(config);
+  const sentToken = profile.loginToken && config.accessToken ? token : null;
+  const auth = profile.anonymous
+    ? {}
+    : buildAccountAuthHeaders(
+        { cookie: config.cookie, accessToken: sentToken?.accessToken ?? "" },
+        Boolean(profile.loginToken),
+        YTM_SITE,
+      );
   const headers: Record<string, string> = {
     "content-type": "application/json",
     "user-agent": WEB_UA,
@@ -141,23 +165,20 @@ export async function callInnertube<T = JsonRecord>(
       },
       timeout: timeoutSeconds,
     });
+    currentLoginToken(config);
     return response.data;
   } catch (error) {
+    currentLoginToken(config);
     if (!profile.anonymous && isHttp401Error(error)) {
-      if (profile.loginToken && config.accessToken) {
-        // access token 被拒不代表 refresh token 失效：作废它、续期后重试一次，由续期结果决定是否清掉登录
-        if (!retriedLogin) {
-          invalidateAccessToken();
-          const refreshed = await refreshLoginIfDue(config);
-          if (refreshed.accessToken && refreshed.accessToken !== config.accessToken) {
-            return callInnertube<T>(endpoint, body, refreshed, profile, timeoutSeconds, true);
-          }
-          if (getLoginToken()) {
-            throw new Error(Widget.i18n("YouTube Music 登录续期失败，请稍后重试"));
-          }
-        } else {
-          // 刚续期的令牌也被拒：这个登录用不了，退回 Cookie
-          expireLoginToken();
+      if (sentToken) {
+        const next = updateLoginToken(config, sentToken, retriedLogin ? null : { ...sentToken, expiresAt: 0 });
+        const refreshed =
+          !retriedLogin && next.accessToken === sentToken.accessToken ? await refreshLoginIfDue(next) : next;
+        if (!retriedLogin && refreshed.accessToken && refreshed.accessToken !== sentToken.accessToken) {
+          return callInnertube<T>(endpoint, body, refreshed, profile, timeoutSeconds, true);
+        }
+        if (currentLoginToken(refreshed)) {
+          throw new Error(Widget.i18n("YouTube Music 登录续期失败，请稍后重试"));
         }
         throw new Error(
           Widget.i18n("YouTube Music 登录已失效，请在模块设置的「模块操作」里点「登录 YouTube Music」重新登录"),
@@ -207,6 +228,7 @@ export async function enrichTrackDurations(tracks: YtmTrackRef[], config: Runtim
       }
     }
   } catch (error) {
+    currentLoginToken(config);
     console.warn("music/get_queue failed:", error instanceof Error ? error.message : String(error));
   }
   for (const track of tracks) {
@@ -233,6 +255,7 @@ export async function getVisitorData(config: RuntimeConfig, forceRefresh = false
   if (!visitorData) {
     throw new Error(Widget.i18n("YouTube 未返回有效的访问标识 (visitorData)"));
   }
+  currentLoginToken(config);
   setCachedVisitorData(visitorData);
   return visitorData;
 }
@@ -342,9 +365,10 @@ export async function resolveAudioStream(videoId: string, config: RuntimeConfig)
   let visitorData = await getVisitorData(config);
   try {
     const stream = await fetchPlayerWithClient(videoId, config, "visionos", visitorData);
-    setCachedStream(videoId, config.audioFormat, stream);
+    setCachedStream(config, videoId, stream);
     return { ...stream, cachedAt: Date.now() };
   } catch (visionError) {
+    currentLoginToken(config);
     const unplayable = Boolean((visionError as { unplayable?: boolean })?.unplayable);
     if (unplayable) {
       throw visionError;
@@ -358,9 +382,10 @@ export async function resolveAudioStream(videoId: string, config: RuntimeConfig)
 
     try {
       const stream = await fetchPlayerWithClient(videoId, config, "ios", visitorData);
-      setCachedStream(videoId, config.audioFormat, stream);
+      setCachedStream(config, videoId, stream);
       return { ...stream, cachedAt: Date.now() };
     } catch (iosError) {
+      currentLoginToken(config);
       console.warn(
         `IOS player fallback failed for ${videoId}:`,
         iosError instanceof Error ? iosError.message : String(iosError),
@@ -404,6 +429,7 @@ export async function reportPlaybackHistory(videoId: string, config: RuntimeConf
       c: "WEB_REMIX",
       cpn: playbackNonce(),
     });
+    currentLoginToken(config);
     await Widget.http.request({
       url: trackingUrl,
       method: "GET",

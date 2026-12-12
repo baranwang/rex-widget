@@ -20,7 +20,6 @@ const KEYS = {
   artistAvatars: "ncm:artistAvatars",
   /** 由 apps/auth 登录页通过 rex://module-kv 直接写入 */
   loginCookie: "ncm:loginCookie",
-  /** 上次生效的 Cookie，用来在登录 / 退出 / 改 Cookie 后清掉账号和音频缓存 */
   activeCookie: "ncm:activeCookie",
   /** 登录 Cookie 上次续期（或登录）的时间戳 */
   loginRefreshedAt: "ncm:loginRefreshedAt",
@@ -32,7 +31,7 @@ const MAX_STREAM_ENTRIES = 50;
 const MAX_SONG_META_ENTRIES = 160;
 const MAX_ARTIST_AVATAR_ENTRIES = 300;
 
-export interface RuntimeConfig {
+interface StoredConfig {
   cookie: string;
   quality: QualityPreference;
   allowTrial: boolean;
@@ -40,10 +39,21 @@ export interface RuntimeConfig {
   reportHistory: boolean;
 }
 
+export interface RuntimeConfig extends StoredConfig {
+  sessionId: string;
+}
+
+export interface LoginSnapshot {
+  sessionId: string;
+  revision: number;
+  cookie: string;
+  qr: boolean;
+}
+
 export interface CachedAccount {
   uid: string;
   nickname: string;
-  cookieKey: string;
+  sessionId: string;
   cachedAt: number;
 }
 
@@ -69,7 +79,7 @@ export interface CachedSongMeta {
   albumId?: string;
 }
 
-const DEFAULT_CONFIG: RuntimeConfig = {
+const DEFAULT_CONFIG: StoredConfig = {
   cookie: "",
   quality: "exhigh",
   allowTrial: false,
@@ -126,41 +136,62 @@ export function normalizePlayerType(value?: string): PlayerTypePreference {
   return "auto";
 }
 
-/**
- * 扫码登录写入的 Cookie 优先于手动填写的 Cookie。
- * 每条读取路径都经过这里：生效 Cookie 一变（登录、退出、改 Cookie）就清掉账号和音频缓存，
- * 因为音频缓存的 key 不含账号，否则登录后可能继续拿到之前的试听地址。
- */
-function withLoginCookie(config: RuntimeConfig): RuntimeConfig {
+function qrCookie(): string {
   const login = readStorage<string>(KEYS.loginCookie);
-  const effective = typeof login === "string" && login.trim() ? { ...config, cookie: login.trim() } : config;
-  const active = readStorage<unknown>(KEYS.activeCookie);
-  if (active === null || String(active) !== effective.cookie) {
-    removeStorage(KEYS.account);
-    removeStorage(KEYS.streams);
-    writeStorage(KEYS.activeCookie, effective.cookie);
-    // 新登录或续期换了 MUSIC_U：从现在起重新计时
-    if (effective !== config) {
-      writeStorage(KEYS.loginRefreshedAt, Date.now());
-      removeStorage(KEYS.loginExpired);
-    }
+  return typeof login === "string" ? login.trim() : "";
+}
+
+function withLoginCookie(config: StoredConfig): RuntimeConfig {
+  const login = qrCookie();
+  const cookie = login || config.cookie;
+  const active = readStorage<LoginSnapshot | string>(KEYS.activeCookie);
+  if (active && typeof active === "object" && active.cookie === cookie && active.qr === Boolean(login)) {
+    return { ...config, cookie, sessionId: active.sessionId };
   }
-  return effective;
+  const sessionId = `${Date.now()}-${Math.random()}`;
+  removeStorage(KEYS.account);
+  removeStorage(KEYS.streams);
+  removeStorage(KEYS.songMeta);
+  removeStorage(KEYS.serverCookies);
+  writeStorage(KEYS.activeCookie, { sessionId, revision: 0, cookie, qr: Boolean(login) });
+  if (login) {
+    if (active !== cookie) markLoginRefreshed();
+    removeStorage(KEYS.loginExpired);
+  }
+  return { ...config, cookie, sessionId };
+}
+
+export function currentLogin(config: Pick<RuntimeConfig, "sessionId">): LoginSnapshot {
+  const active = readStorage<LoginSnapshot>(KEYS.activeCookie);
+  const login = qrCookie();
+  if (
+    active?.sessionId !== config.sessionId ||
+    active.qr !== Boolean(login) ||
+    active.cookie !== (login || readStoredConfig().cookie)
+  ) {
+    throw new Error(Widget.i18n("登录状态已变化，请重试"));
+  }
+  return active;
 }
 
 export function hasLoginCookie(): boolean {
-  const login = readStorage<string>(KEYS.loginCookie);
-  return typeof login === "string" && login.trim() !== "";
+  return Boolean(qrCookie());
 }
 
 export function clearLoginCookie(): void {
   removeStorage(KEYS.loginCookie);
+  removeStorage(KEYS.loginExpired);
+  getRuntimeConfig();
 }
 
-/** 续期发现登录已失效：清掉登录 Cookie，退回手动填写的 Cookie，并记下以便提示重新登录 */
-export function expireLoginCookie(): void {
+export function expireLoginCookie(config: RuntimeConfig, rejected: LoginSnapshot): RuntimeConfig {
+  const active = currentLogin(config);
+  if (!active.qr || active.revision !== rejected.revision) {
+    return { ...config, cookie: active.cookie };
+  }
   removeStorage(KEYS.loginCookie);
   writeStorage(KEYS.loginExpired, true);
+  return getRuntimeConfig();
 }
 
 export function isLoginExpired(): boolean {
@@ -180,8 +211,8 @@ export function getRuntimeConfig(): RuntimeConfig {
   return withLoginCookie(readStoredConfig());
 }
 
-function readStoredConfig(): RuntimeConfig {
-  const stored = readStorage<Partial<RuntimeConfig>>(KEYS.config);
+function readStoredConfig(): StoredConfig {
+  const stored = readStorage<Partial<StoredConfig>>(KEYS.config);
   if (!stored || typeof stored !== "object") {
     return { ...DEFAULT_CONFIG };
   }
@@ -205,7 +236,7 @@ export function syncRuntimeConfig(params?: {
   if (!params) {
     return withLoginCookie(prev);
   }
-  const next: RuntimeConfig = {
+  const next: StoredConfig = {
     cookie: typeof params.cookie === "string" ? params.cookie.trim() : prev.cookie,
     quality: params.quality !== undefined ? normalizeQuality(params.quality) : prev.quality,
     allowTrial: params.allowTrial !== undefined ? params.allowTrial === "true" : prev.allowTrial,
@@ -239,7 +270,7 @@ export function getServerCookies(): Partial<Record<ManagedCookieName, string>> {
   return { ...stored };
 }
 
-export function applyServerCookieUpdate(update: SetCookieUpdate): void {
+function mergeServerCookies(update: SetCookieUpdate): void {
   const hasUpdates = Object.keys(update.updates).length > 0;
   if (!hasUpdates && !update.deletes.length) {
     return;
@@ -254,28 +285,31 @@ export function applyServerCookieUpdate(update: SetCookieUpdate): void {
     }
   }
   writeStorage(KEYS.serverCookies, next);
-  rotateLoginCookie(update.updates.MUSIC_U);
 }
 
-/** 网易云下发了新的 MUSIC_U（续期或轮换）时写回登录 Cookie，否则新值存了也用不上 */
-function rotateLoginCookie(musicU: string | undefined): void {
-  const login = readStorage<string>(KEYS.loginCookie);
-  if (!musicU || typeof login !== "string" || !login.trim()) {
-    return;
+export function applyServerCookieUpdate(sent: LoginSnapshot, update: SetCookieUpdate, refreshedAt?: number): void {
+  const active = currentLogin(sent);
+  if (active.revision !== sent.revision) return;
+  mergeServerCookies(update);
+  if (!active.qr) return;
+  let cookie = active.cookie;
+  const musicU = update.updates.MUSIC_U;
+  if (musicU) {
+    const { cookies } = parseCookieAuthInput(cookie);
+    if (cookies.MUSIC_U !== musicU) {
+      cookie = serializeCookiePairs({ ...cookies, MUSIC_U: musicU });
+      writeStorage(KEYS.loginCookie, cookie);
+    }
   }
-  const { cookies } = parseCookieAuthInput(login);
-  if (cookies.MUSIC_U === musicU) {
-    return;
-  }
-  writeStorage(KEYS.loginCookie, serializeCookiePairs({ ...cookies, MUSIC_U: musicU }));
+  if (refreshedAt === undefined && cookie === active.cookie) return;
+  writeStorage(KEYS.activeCookie, { ...active, cookie, revision: active.revision + 1 });
+  markLoginRefreshed(refreshedAt);
 }
 
-export function getCachedAccount(cookieKey: string, now = Date.now()): CachedAccount | null {
-  if (!cookieKey) {
-    return null;
-  }
+export function getCachedAccount(config: RuntimeConfig, now = Date.now()): CachedAccount | null {
+  currentLogin(config);
   const entry = readStorage<CachedAccount>(KEYS.account);
-  if (!entry || entry.cookieKey !== cookieKey || !entry.uid) {
+  if (!entry || entry.sessionId !== config.sessionId || !entry.uid) {
     return null;
   }
   if (now - entry.cachedAt > ACCOUNT_CACHE_TTL_MS) {
@@ -284,11 +318,12 @@ export function getCachedAccount(cookieKey: string, now = Date.now()): CachedAcc
   return entry;
 }
 
-export function setCachedAccount(uid: string, nickname: string, cookieKey: string, now = Date.now()): void {
-  if (!uid || !cookieKey) {
+export function setCachedAccount(config: RuntimeConfig, uid: string, nickname: string, now = Date.now()): void {
+  currentLogin(config);
+  if (!uid) {
     return;
   }
-  writeStorage(KEYS.account, { uid, nickname, cookieKey, cachedAt: now });
+  writeStorage(KEYS.account, { uid, nickname, sessionId: config.sessionId, cachedAt: now });
 }
 
 export function getCachedStream(
@@ -312,15 +347,15 @@ export function getCachedStream(
 }
 
 export function setCachedStream(
+  config: RuntimeConfig,
   songId: string,
-  quality: QualityPreference,
-  allowTrial: boolean,
   stream: Omit<CachedAudioStream, "cachedAt">,
   now = Date.now(),
 ): void {
+  currentLogin(config);
   const existing = readStorage<Record<string, CachedAudioStream>>(KEYS.streams);
   const map: Record<string, CachedAudioStream> = existing && typeof existing === "object" ? { ...existing } : {};
-  const key = `${songId}:${quality}:${allowTrial ? "1" : "0"}`;
+  const key = `${songId}:${config.quality}:${config.allowTrial ? "1" : "0"}`;
   delete map[key];
   map[key] = { ...stream, cachedAt: now };
 
@@ -339,7 +374,8 @@ export interface TrackCacheHint {
   albumId?: string;
 }
 
-export function cacheSongMetaList(items: VideoItem[], hints?: readonly TrackCacheHint[]): void {
+export function cacheSongMetaList(config: RuntimeConfig, items: VideoItem[], hints?: readonly TrackCacheHint[]): void {
+  currentLogin(config);
   const songs = items.filter((item) => item.mediaType === "song" && typeof item.id === "string" && item.id);
   if (!songs.length) {
     return;
@@ -414,7 +450,8 @@ export function getCachedGenreCovers(now = Date.now()): Record<string, string> {
   return result;
 }
 
-export function setCachedGenreCovers(covers: Record<string, string>, now = Date.now()): void {
+export function setCachedGenreCovers(config: RuntimeConfig, covers: Record<string, string>, now = Date.now()): void {
+  currentLogin(config);
   const entries = Object.entries(covers).filter(([, url]) => Boolean(url));
   if (!entries.length) {
     return;
@@ -448,7 +485,8 @@ export function getCachedArtistAvatars(now = Date.now()): Record<string, string>
   return result;
 }
 
-export function cacheArtistAvatars(avatars: Record<string, string>, now = Date.now()): void {
+export function cacheArtistAvatars(config: RuntimeConfig, avatars: Record<string, string>, now = Date.now()): void {
+  currentLogin(config);
   const entries = Object.entries(avatars).filter(([id, url]) => Boolean(id && url));
   if (!entries.length) {
     return;
