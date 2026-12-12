@@ -73,55 +73,6 @@ h1 {
   font-size: 14px;
 }
 
-/* 胶囊式切换 */
-ui-tabs-list {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  margin-bottom: 24px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--soft);
-}
-ui-tabs-tab {
-  display: contents;
-}
-ui-tabs-tab > button {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  background: none;
-  cursor: pointer;
-  font: inherit;
-  height: 38px;
-  margin: 0;
-  justify-content: center;
-  border: 0;
-  border-radius: 10px;
-  color: var(--ui-muted-foreground);
-  font-size: 14px;
-  font-weight: 550;
-  transition:
-    background 0.2s,
-    color 0.2s,
-    box-shadow 0.2s;
-}
-ui-tabs-tab > button[data-selected] {
-  background: var(--raised);
-  color: var(--ui-foreground);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
-}
-ui-tabs-panel {
-  display: block;
-}
-ui-tabs-panel:not([hidden]) {
-  padding: 0;
-}
-/* 升级前两个面板都会露出来，先藏住 */
-ui-tabs-panel:not([data-slot]) {
-  display: none;
-}
-
 /* 扫码 */
 .qr-wrap {
   position: relative;
@@ -191,101 +142,6 @@ ui-tabs-panel:not([data-slot]) {
   font-weight: 600;
 }
 
-/* 表单 */
-form {
-  display: grid;
-  gap: 18px;
-}
-.label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-[data-slot="field-label"] {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-foreground);
-}
-ui-field > [data-slot="field-label"] {
-  margin-bottom: 8px;
-}
-.label-row [data-slot="field-label"] {
-  margin: 0;
-}
-.phone,
-.code {
-  display: flex;
-  align-items: center;
-  height: 48px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: var(--soft);
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s,
-    background 0.15s;
-}
-.phone:focus-within,
-.code:focus-within {
-  border-color: var(--brand);
-  background: var(--card);
-  box-shadow: 0 0 0 4px var(--ui-ring);
-}
-.phone input,
-.code input {
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 16px;
-}
-.phone input:focus-visible,
-.code input:focus-visible {
-  outline: 0;
-  box-shadow: none;
-}
-.phone .cc {
-  width: 3.2em;
-  flex: none;
-}
-.code input {
-  flex: 1;
-}
-/* 只给输入的数字加字距，占位文字保持正常 */
-.code input:not(:placeholder-shown) {
-  letter-spacing: 0.15em;
-}
-.phone .divider {
-  width: 1px;
-  height: 18px;
-  margin: 0 12px;
-  background: var(--ui-border);
-}
-.phone #phone {
-  flex: 1;
-}
-
-.btn-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  color: var(--brand);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-}
-.btn-link:is([data-disabled], [aria-disabled="true"]) {
-  color: var(--ui-muted-foreground);
-  cursor: default;
-}
-.btn-primary,
 .btn-ghost {
   display: inline-flex;
   align-items: center;
@@ -304,12 +160,6 @@ ui-field > [data-slot="field-label"] {
     transform 0.1s,
     opacity 0.15s;
 }
-.btn-primary {
-  width: 100%;
-  color: #fff;
-  background: linear-gradient(180deg, #f25a5a, var(--brand-strong));
-  box-shadow: 0 6px 16px color-mix(in oklab, var(--brand) 30%, transparent);
-}
 .btn-ghost {
   height: 36px;
   padding: 0 16px;
@@ -317,15 +167,12 @@ ui-field > [data-slot="field-label"] {
   color: #fff;
   background: #1d1d1f;
 }
-.btn-primary:hover,
 .btn-ghost:hover {
   filter: brightness(1.06);
 }
-.btn-primary:active,
 .btn-ghost:active {
   transform: scale(0.98);
 }
-.btn-primary[data-pending]::before,
 .spinner {
   content: "";
   width: 18px;

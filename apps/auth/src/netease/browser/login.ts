@@ -1,8 +1,5 @@
 import type { UiButtonElement } from "@ui-sdk/web/button";
 import "@ui-sdk/web/button";
-import "@ui-sdk/web/field";
-import "@ui-sdk/web/input";
-import "@ui-sdk/web/tabs";
 
 type QrState = "loading" | "ready" | "scanned" | "expired" | "error";
 
@@ -32,10 +29,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-function postJson<T>(path: string, body: unknown): Promise<T> {
-  return api<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-}
-
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -45,8 +38,6 @@ function finish(redirect: string, statusEl: HTMLElement) {
   setStatus(statusEl, "登录成功，正在返回 Rex…");
   location.href = redirect;
 }
-
-// ---- 扫码登录 ----
 
 const qr = (() => {
   const wrap = byId("qr-wrap");
@@ -113,78 +104,4 @@ const qr = (() => {
   return { start, stop };
 })();
 
-// ---- 验证码登录 ----
-
-(() => {
-  const phone = byId<HTMLInputElement>("phone");
-  const countryCode = byId<HTMLInputElement>("cc");
-  const captcha = byId<HTMLInputElement>("captcha");
-  const send = byId<UiButtonElement>("sms-send");
-  const login = byId<UiButtonElement>("sms-login");
-  const status = byId("sms-status");
-
-  const body = (extra?: Record<string, string>) => ({
-    phone: phone.value.trim(),
-    countryCode: countryCode.value.trim().replace(/^\+/, "") || "86",
-    ...extra,
-  });
-
-  function cooldown(seconds: number) {
-    const label = send.querySelector("button");
-    if (!label) return;
-    send.setAttribute("disabled", "");
-    const tick = () => {
-      if (seconds <= 0) {
-        send.removeAttribute("disabled");
-        label.textContent = "重新获取";
-        return;
-      }
-      label.textContent = `${seconds--} 秒后重新获取`;
-      setTimeout(tick, 1000);
-    };
-    tick();
-  }
-
-  async function sendCaptcha() {
-    setStatus(status, "");
-    try {
-      await postJson("/sms/send", body());
-      setStatus(status, "验证码已发送，请留意短信");
-      cooldown(60);
-      captcha.focus();
-    } catch (err) {
-      setStatus(status, errorMessage(err), true);
-    }
-  }
-
-  async function submit() {
-    setStatus(status, "");
-    try {
-      const data = await postJson<{ redirect: string }>(
-        "/sms/login",
-        body({ captcha: captcha.value.trim(), callback }),
-      );
-      finish(data.redirect, status);
-    } catch (err) {
-      setStatus(status, errorMessage(err), true);
-    }
-  }
-
-  send.addEventListener("action", (event) => event.detail.waitUntil(sendCaptcha()));
-  login.addEventListener("action", (event) => event.detail.waitUntil(submit()));
-  // 回车会点到提交按钮、触发上面的 action；这里只拦住浏览器自己的表单跳转
-  byId<HTMLFormElement>("sms-form").addEventListener("submit", (event) => event.preventDefault());
-})();
-
-// ---- 切换登录方式 ----
-
-const tabs = document.querySelector("ui-tabs");
-if (tabs) {
-  // 手机上没法用网易云 App 扫自己屏幕上的码，默认用验证码登录
-  if (matchMedia("(pointer: coarse)").matches) tabs.value = "sms";
-  tabs.addEventListener("valuechange", (event) => {
-    if (event.detail.value === "qr") qr.start();
-    else qr.stop();
-  });
-  if (tabs.value === "qr") qr.start();
-}
+qr.start();

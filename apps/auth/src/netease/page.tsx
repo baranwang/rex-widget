@@ -82,7 +82,7 @@ const Layout: FC<PropsWithChildren> = ({ children }) => (
 );
 
 const QrPanel = () => (
-  <ui-tabs-panel value="qr">
+  <>
     <div class="qr-wrap" id="qr-wrap" data-state="loading">
       <div id="qr-image" />
       <div class="qr-overlay" role="status">
@@ -112,80 +112,14 @@ const QrPanel = () => (
       打开 <b>网易云音乐 App</b>，用「扫一扫」扫描二维码
     </p>
     <p class="status" id="qr-status" />
-  </ui-tabs-panel>
-);
-
-const SmsPanel = () => (
-  <ui-tabs-panel value="sms">
-    <form id="sms-form" novalidate>
-      <ui-field>
-        <ui-field-label>手机号</ui-field-label>
-        <div class="phone">
-          <ui-input>
-            <input id="cc" class="cc" inputmode="numeric" value="+86" aria-label="国家或地区区号" />
-          </ui-input>
-          <span class="divider" />
-          <ui-input>
-            <input
-              id="phone"
-              aria-label="手机号"
-              inputmode="numeric"
-              autocomplete="tel-national"
-              placeholder="请输入手机号"
-              required
-            />
-          </ui-input>
-        </div>
-      </ui-field>
-      <ui-field>
-        <div class="label-row">
-          <ui-field-label>验证码</ui-field-label>
-          <ui-button id="sms-send">
-            <button type="button" class="btn-link">
-              获取验证码
-            </button>
-          </ui-button>
-        </div>
-        <div class="code">
-          <ui-input>
-            <input
-              id="captcha"
-              aria-label="验证码"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              maxlength={8}
-              placeholder="请输入短信验证码"
-              required
-            />
-          </ui-input>
-        </div>
-      </ui-field>
-      <ui-button id="sms-login" pending-announcement="正在登录">
-        <button type="submit" class="btn-primary">
-          登录
-        </button>
-      </ui-button>
-    </form>
-    <p class="status" id="sms-status" role="status" />
-  </ui-tabs-panel>
+  </>
 );
 
 export const LoginPage: FC<{ hasCallback: boolean }> = ({ hasCallback }) => (
   <Layout>
     {hasCallback ? (
       <>
-        <ui-tabs default-value="qr">
-          <ui-tabs-list aria-label="登录方式">
-            <ui-tabs-tab value="qr">
-              <button type="button">扫码登录</button>
-            </ui-tabs-tab>
-            <ui-tabs-tab value="sms">
-              <button type="button">验证码登录</button>
-            </ui-tabs-tab>
-          </ui-tabs-list>
-          <QrPanel />
-          <SmsPanel />
-        </ui-tabs>
+        <QrPanel />
         <Script src="/src/netease/browser/login.ts" />
       </>
     ) : (
