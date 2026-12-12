@@ -218,7 +218,7 @@ describe("searchDanmu episode filtering", () => {
     ]);
   });
 
-  test("电视剧对不上时不给全部集", async () => {
+  test("电视剧也能在没有准确结果时手动选集", async () => {
     rs.spyOn(DoubanMatcher.prototype, "getEpisodeParams").mockResolvedValueOnce({
       doubanIds: ["drama"],
       videoPlatformInfo: [{ provider: "tencent", idString: "cid=drama-show" }],
@@ -237,7 +237,9 @@ describe("searchDanmu episode filtering", () => {
       fuzzyMatch: "never",
     } as SearchDanmuParams);
 
-    expect(result?.animes).toEqual([]);
+    expect(result?.animes).toEqual([
+      { animeId: "all|tencent:cid=drama-show", animeTitle: "[腾讯视频] 未确定分集，1 集手动选" },
+    ]);
   });
 
   test("getDetail 遇到「全部期」条目时列出整个合集，不按集号筛", async () => {
