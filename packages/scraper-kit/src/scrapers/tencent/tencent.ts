@@ -18,8 +18,7 @@ import {
 } from "./schema";
 
 const pageSize = 30;
-/** 读整个综艺列表时最多再发几次请求（翻页加章节），长寿节目不能一口气拉几十页。 */
-const MAX_VARIETY_PAGES = 20;
+const MAX_EXTRA_PAGES = 20;
 const { qs } = parseUrl;
 
 /** vsite_episode_list 的分页参数；page_size 为空时返回「正片」视图，分章节的 cid 还会列出各章节入口。 */
@@ -169,20 +168,13 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
     }
 
     const explicitIssue = requestedIdentity.episodeNumber !== null;
-    if (!explicitIssue) {
-      const pageEpisodes = context?.listAll
-        ? await this.getEpisodesPage(tencentId.cid, 0, context)
-        : await this.internalGetEpisodes(tencentId.cid, episodeNumber, context);
-      if (!pageEpisodes.some((episode) => episode.variety)) {
-        return selectEpisodeCandidates(pageEpisodes, episodeNumber, context);
-      }
+    if (!explicitIssue && !context?.listAll) {
+      const pageEpisodes = await this.internalGetEpisodes(tencentId.cid, episodeNumber, context);
+      const selected = selectEpisodeCandidates(pageEpisodes, episodeNumber, context);
       // 综艺按集号算页常算错（特辑、加更占位置），这一页挑不出来时读整个列表再挑。
-      if (!context?.listAll) {
-        const selected = selectEpisodeCandidates(pageEpisodes, episodeNumber, context);
-        if (selected.length) return selected;
-      }
+      if (selected.length || !pageEpisodes.some((episode) => episode.variety)) return selected;
     }
-    return selectEpisodeCandidates(await this.getVarietyEpisodes(tencentId.cid, context), episodeNumber, context);
+    return selectEpisodeCandidates(await this.getEpisodeList(tencentId.cid, context), episodeNumber, context);
   }
 
   async getSegments(idString: string) {
@@ -311,14 +303,16 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
   }
 
   /**
-   * 综艺的整个列表：先取「正片」视图，再顺着 next_page_context 翻完。
+   * 先取「正片」视图，再顺着 next_page_context 翻完。
    * 按年分章节的 cid（如毛雪汪）首页只给第一个章节，另列出各章节入口：有播出日期时只读那一年的章节，否则全读。
-   * 总请求数受 MAX_VARIETY_PAGES 限制，超出的部分不读。
    */
-  private async getVarietyEpisodes(cid: string, context?: EpisodeMatchContext): Promise<ProviderEpisodeInfo[]> {
-    let budget = MAX_VARIETY_PAGES;
-    const fetchPage = (pageContext: string, size: string) =>
-      this.requestPage(cid, listPageParams(pageContext, size), `tencent:episodes:v2:${cid}:${size}:${pageContext}`);
+  private async getEpisodeList(cid: string, context?: EpisodeMatchContext): Promise<ProviderEpisodeInfo[]> {
+    let budget = MAX_EXTRA_PAGES;
+    const fetchPage = (pageContext: string, size: string) => {
+      const cacheKey = `tencent:episodes:v2:${cid}:${size}:${pageContext}`;
+      const request = this.requestPage(cid, listPageParams(pageContext, size), cacheKey);
+      return context?.listAll ? request.catch(() => null) : request;
+    };
     type Page = NonNullable<Awaited<ReturnType<typeof fetchPage>>>;
     const readList = async (page: Page, label?: string) => {
       const items = [...page.items];
@@ -329,9 +323,10 @@ export class TencentScraper extends BaseScraper<typeof tencentIdSchema> {
         const next = await fetchPage(current.nextPageContext, String(pageSize));
         if (!next) break;
         items.push(...next.items);
+        if (next.nextPageContext === current.nextPageContext) break;
         current = next;
       }
-      return this.toEpisodes(cid, items, true, context).map((episode) =>
+      return this.toEpisodes(cid, items, !context?.listAll || Boolean(label), context).map((episode) =>
         label ? { ...episode, episodeTitle: `[${label}] ${episode.episodeTitle}` } : episode,
       );
     };

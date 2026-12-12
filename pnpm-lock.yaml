@@ -261,6 +261,9 @@ importers:
       '@rexnow/libs':
         specifier: ^3.4.0
         version: 3.4.0
+      '@rexnow/mediaref-leads':
+        specifier: workspace:^
+        version: link:../../packages/mediaref-leads
       '@rexnow/rslib-plugin':
         specifier: ^3.4.0
         version: 3.4.0
@@ -325,6 +328,9 @@ importers:
       '@rexnow/libs':
         specifier: ^3.4.0
         version: 3.4.0
+      '@rexnow/mediaref-leads':
+        specifier: workspace:^
+        version: link:../../packages/mediaref-leads
       '@rexnow/rslib-plugin':
         specifier: ^3.4.0
         version: 3.4.0
@@ -440,6 +446,25 @@ importers:
       '@types/querystringify':
         specifier: ^2.0.2
         version: 2.0.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/mediaref-leads:
+    dependencies:
+      '@rexnow/libs-fetch':
+        specifier: workspace:^
+        version: link:../fetch
+      '@rexnow/libs-storage':
+        specifier: workspace:^
+        version: link:../storage
+    devDependencies:
+      '@rslib/core':
+        specifier: ^1.0.7
+        version: 1.0.7(core-js@3.47.0)(typescript@7.0.2)
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

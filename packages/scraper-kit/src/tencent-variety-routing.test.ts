@@ -206,6 +206,43 @@ const chapter = (title: string, cid = "mzc00200xkb43kw", selected?: string): Fix
 
 const pageContextOf = (body: unknown) => (body as { page_params: { page_context: string } }).page_params.page_context;
 
+test("普通剧手选列表会翻页，保留各页的真实集号", async () => {
+  const requests: string[] = [];
+  initializeFetchAdapter({
+    async get<_T>() {
+      throw new Error("Unexpected GET request");
+    },
+    async post<T>(_url: string, body: unknown) {
+      const page = pageContextOf(body);
+      requests.push(page);
+      const data =
+        page === "next"
+          ? pageResponse([ep("tv31", "第31集", "2026-01-12")])
+          : pageResponse([ep("tv1", "第1集", "2026-01-01")], { has_next: "true", next_page_context: "next" });
+      return { data: data as T, statusCode: 200, headers: {} };
+    },
+  });
+
+  const episodes = await new TencentScraper().getEpisodes("cid=ordinary-drama", undefined, { listAll: true });
+  expect(episodes.map((item) => item.episodeNumber)).toEqual([1, 31]);
+  expect(requests).toEqual([expect.any(String), "next"]);
+});
+
+test("手选列表翻页失败仍可选择已取到的剧集", async () => {
+  initializeFetchAdapter({
+    async get<_T>() {
+      throw new Error("Unexpected GET request");
+    },
+    async post<T>(_url: string, body: unknown) {
+      if (pageContextOf(body) === "next") throw new Error("Page unavailable");
+      const data = pageResponse([ep("tv1", "第1集", "2026-01-01")], { has_next: "true", next_page_context: "next" });
+      return { data: data as T, statusCode: 200, headers: {} };
+    },
+  });
+  const episodes = await new TencentScraper().getEpisodes("cid=partial", undefined, { listAll: true });
+  expect(episodes.map((item) => item.episodeId)).toEqual(["cid=partial&vid=tv1"]);
+});
+
 describe("Tencent variety full list", () => {
   const maoFirstPage = pageResponse([
     ep("y0040vgh12b", "第1期：廖俊涛到访，毛不易李雪琴聊北漂", "2021-11-01", "2"),

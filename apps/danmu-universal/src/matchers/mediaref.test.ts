@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, rs, test } from "@rstest/core";
 import "../index";
 import { initializeFetchAdapter } from "../libs/fetch";
+import { storage, TTL_7_DAYS } from "../libs/storage";
 import { scraper } from "../scrapers";
 import { DoubanMatcher } from "./douban";
 import { getMediaRefEpisodeParams, leadTaskId, reportMediaRefLeads } from "./mediaref";
@@ -421,6 +422,36 @@ describe("reportMediaRefLeads", () => {
     expect(leadBodies(post)).toHaveLength(2);
   });
 
+  test("读豆瓣去重记录报错时不覆盖原记录，腾讯仍上报，下次只补报豆瓣", async () => {
+    const post = mockPost().mockResolvedValue(okCr as never);
+    rs.spyOn(storage, "getJson").mockRejectedValueOnce(new Error("上报缓存读取失败"));
+    const writes = rs.spyOn(storage, "setJson");
+
+    await reportMediaRefLeads(base);
+    expect(writes.mock.calls).toEqual([["mediaref:lead:tv:300:2:tencent:mzc00200mp8vo9b", true, { ttl: TTL_7_DAYS }]]);
+    await reportMediaRefLeads(base);
+    expect(leadBodies(post).map((body) => (body as { namespace: string }).namespace)).toEqual(["tencent", "douban"]);
+  });
+
+  test("上报后去重记录持续写入失败时，直接调用也会等所有线索结束", async () => {
+    const post = mockPost()
+      .mockResolvedValueOnce(okCr as never)
+      .mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return okCr;
+      });
+    const writes = rs.spyOn(storage, "setJson").mockImplementation(() => {
+      throw new Error("上报缓存写入失败");
+    });
+
+    await expect(reportMediaRefLeads(base)).resolves.toBeUndefined();
+    expect(leadBodies(post)).toHaveLength(2);
+    expect(writes.mock.calls).toEqual([
+      ["mediaref:lead:tv:300:2:douban:35000000", true, { ttl: TTL_7_DAYS }],
+      ["mediaref:lead:tv:300:2:tencent:mzc00200mp8vo9b", true, { ttl: TTL_7_DAYS }],
+    ]);
+  });
+
   test("请求没完成（被中断）时不记为已上报，下次会再报", async () => {
     const post = mockPost()
       .mockReturnValueOnce(new Promise(() => {}) as never)
@@ -547,7 +578,7 @@ describe("searchDanmu 上报线索", () => {
     expect(leadBodies(post)).toEqual([]);
   });
 
-  test("Rex 没有 setTimeout 时 searchDanmu 仍返回弹幕并完成上报", async () => {
+  test("Rex 没有 setTimeout 且上报缓存写入失败时 searchDanmu 仍返回完整的分集结果", async () => {
     const post = mockPost()
       .mockResolvedValueOnce(mediaRefResponse("tv", []) as never)
       .mockResolvedValue(okCr as never);
@@ -558,6 +589,11 @@ describe("searchDanmu 上报线索", () => {
       tmdbMatch: { doubanId: "35000006", videoPlatformInfo: [platform] },
     });
     rs.spyOn(scraper, "getEpisodes").mockResolvedValueOnce([ep3("tencent", platform.idString)]);
+    const setJson = storage.setJson.bind(storage);
+    const writes = rs.spyOn(storage, "setJson").mockImplementation((key, value, options) => {
+      if (key.startsWith("mediaref:lead:")) throw new Error("上报缓存写入失败");
+      setJson(key, value, options);
+    });
 
     const realSetTimeout = globalThis.setTimeout;
     (globalThis as { setTimeout?: unknown }).setTimeout = undefined;
@@ -568,8 +604,11 @@ describe("searchDanmu 上报线索", () => {
       globalThis.setTimeout = realSetTimeout;
     }
 
-    expect(result.animes).toHaveLength(1);
+    expect(result).toEqual({
+      animes: [{ animeId: "tencent:cid=mzc00200mp8vo9b&vid=v3", animeTitle: "[腾讯视频] 第3集" }],
+    });
     expect(leadBodies(post)).toHaveLength(2);
+    expect(writes.mock.calls.filter(([key]) => key.startsWith("mediaref:lead:"))).toHaveLength(2);
   });
 });
 

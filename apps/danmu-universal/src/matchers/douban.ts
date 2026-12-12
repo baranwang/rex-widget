@@ -128,7 +128,7 @@ export class DoubanMatcher {
     return response.data?.subjects.items ?? [];
   }
 
-  private async getVideoPlatformInfoByDoubanId(doubanId: string) {
+  private async getVideoPlatformInfoByDoubanId(doubanId: string, isTv: boolean) {
     this.logger.info("获取视频平台信息", doubanId);
     const response = await this.fetch.get(`https://m.douban.com/rexxar/api/v2/movie/${doubanId}?for_mobile=1`, {
       headers: {
@@ -170,7 +170,10 @@ export class DoubanMatcher {
       if (!vendor) {
         continue;
       }
-      const parsed = await parseProviderUrl(vendor.uri);
+      const parsed = await parseProviderUrl(vendor.uri).catch((error) => {
+        this.logger.warn("解析视频平台链接失败", vendor.id, error);
+        return null;
+      });
       const uriObj = parseUrl(vendor.uri, true);
       switch (vendor.id) {
         case "qq": {
@@ -201,7 +204,9 @@ export class DoubanMatcher {
             if (entityId) {
               results.push({
                 provider: "iqiyi",
-                idString: scraper.scraperMap.iqiyi.generateIdString({ entityId }),
+                idString: scraper.scraperMap.iqiyi.generateIdString(
+                  isTv ? { entityId, episodeId: entityId } : { entityId },
+                ),
               });
             }
           }
@@ -214,7 +219,8 @@ export class DoubanMatcher {
               idString: scraper.scraperMap.youku.generateIdString(parsed.id),
             });
           } else {
-            const { showid: showId, vid } = uriObj.query;
+            const showId = uriObj.query.showid || uriObj.query.showId || uriObj.query.s;
+            const vid = uriObj.query.vid || uriObj.pathname.match(/\/v_show\/id_(.+)\.html$/)?.[1];
             if (showId || vid) {
               results.push({
                 provider: "youku",
@@ -292,7 +298,7 @@ export class DoubanMatcher {
     let tmdbMatch: { doubanId: string; videoPlatformInfo: GetEpisodeParam[] } | undefined;
     const matches: { doubanId: string; videoPlatformInfo: GetEpisodeParam[] }[] = [];
     for (const doubanId of doubanIds) {
-      const videoPlatformInfo = await this.getVideoPlatformInfoByDoubanId(doubanId);
+      const videoPlatformInfo = await this.getVideoPlatformInfoByDoubanId(doubanId, params.type === "tv");
       results.push(...videoPlatformInfo);
       matches.push({ doubanId, videoPlatformInfo });
       if (doubanId === tmdbDoubanId) tmdbMatch = { doubanId, videoPlatformInfo };

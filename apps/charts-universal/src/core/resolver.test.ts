@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, rs, test } from "@rstest/core";
 import "../index";
 import { initializeFetchAdapter } from "../libs/fetch";
+import { storage, TTL_2_HOURS, TTL_7_DAYS } from "../libs/storage";
 import { loadStoredFallbackDetail, resolveChartItems } from "./resolver";
 import { buildTitleQueries } from "./tmdb";
 import type { RawChartItem } from "./types";
@@ -302,6 +303,41 @@ describe("resolveChartItems", () => {
     await resolveChartItems(input, cfg);
 
     expect(leadBodies(post)).toHaveLength(1);
+  });
+
+  test.each([
+    [200, TTL_7_DAYS],
+    [429, TTL_2_HOURS],
+  ])("上报返回 %i 且去重记录写入失败时，榜单仍返回完整的电影条目", async (statusCode, ttl) => {
+    const movie = { platform: "tencent", nativeId: "mov_123", title: "模拟电影", mediaType: "movie" } as const;
+    const post = mockPost()
+      .mockResolvedValueOnce(batchMediaRefResponse([{ nativeId: movie.nativeId, notFound: true }]) as never)
+      .mockResolvedValue({ ...okCr, statusCode } as never);
+    rs.spyOn(Widget.tmdb, "get").mockResolvedValue({
+      results: [{ id: 123, title: movie.title, poster_path: "/test.jpg", release_date: "2025-01-29" }],
+    });
+    const setJson = storage.setJson.bind(storage);
+    const writes = rs.spyOn(storage, "setJson").mockImplementation((key, value, options) => {
+      if (key.includes(":lead:")) throw new Error("上报缓存写入失败");
+      setJson(key, value, options);
+    });
+
+    const config = { language: "zh-CN", skipUnmatched: true, mediaRefApiKey: "k" };
+    await expect(resolveChartItems([movie, movie], config)).resolves.toEqual([
+      {
+        id: 123,
+        type: "tmdb",
+        mediaType: "movie",
+        title: movie.title,
+        posterPath: "/test.jpg",
+        releaseDate: "2025-01-29",
+      },
+    ]);
+    expect(leadBodies(post)).toHaveLength(1);
+    expect(post).toHaveBeenCalledWith(CREATE_CR_URL, expect.anything(), expect.objectContaining({ timeout: 3 }));
+    expect(writes.mock.calls.filter(([key]) => key.includes(":lead:"))).toEqual([
+      ["charts:mediaref:lead:tencent:mov_123:movie:123:-", true, { ttl }],
+    ]);
   });
 
   test("关闭跳过开关时，未匹配条目保留为 url 卡片并支持 loadDetail", async () => {

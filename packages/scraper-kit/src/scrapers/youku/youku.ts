@@ -11,8 +11,6 @@ import {
 } from "../episode-identity";
 import { youkuDanmuResultSchema, youkuEpisodeInfoSchema, youkuIdSchema, youkuVideoResultSchema } from "./schema";
 
-type YoukuEpisodeInfo = z.infer<typeof youkuEpisodeInfoSchema>;
-
 export class YoukuScraper extends BaseScraper<typeof youkuIdSchema> {
   providerName = "youku";
 
@@ -94,41 +92,46 @@ export class YoukuScraper extends BaseScraper<typeof youkuIdSchema> {
     }
 
     const pageSize = 20;
-    const targetPage = episodeNumber ? Math.max(1, Math.ceil(episodeNumber / pageSize)) : 1;
+    const targetPage = episodeNumber && !context?.listAll ? Math.max(1, Math.ceil(episodeNumber / pageSize)) : 1;
 
     try {
       const initialPage = await this.getEpisodesPage(showId, targetPage, pageSize);
-      const initialVideos = [...((initialPage?.videos ?? []) as YoukuEpisodeInfo[])];
+      const initialVideos = initialPage?.videos ?? [];
       const isVariety = initialVideos.some((video) => video.category.includes("综艺"));
+      const pages = [{ page: targetPage, videos: initialVideos }];
+      if (isVariety || context?.listAll) {
+        const maxPages = Math.min(Math.ceil((initialPage?.total ?? 0) / pageSize), 20);
+        for (let page = 1; page <= maxPages; page += 1) {
+          if (page === targetPage) continue;
+          const request = this.getEpisodesPage(showId, page, pageSize);
+          const result = context?.listAll ? await request.catch(() => null) : await request;
+          if (result) pages.push({ page, videos: result.videos });
+        }
+      }
 
       if (!isVariety) {
-        const sourceVideos = initialVideos.filter((video) => !this.episodeBlacklistPattern.test(video.title));
-        const results = sourceVideos.map<ProviderEpisodeInfo>((video, index) => ({
-          provider: this.providerName,
-          episodeId: this.generateIdString({ showId, vid: video.id }),
-          episodeTitle: video.title,
-          episodeNumber: video.seq ?? (targetPage - 1) * pageSize + index + 1,
-          episodePart: "whole",
-          episodeEdition: "main",
-        }));
+        const results = pages.flatMap(({ page, videos }) =>
+          videos
+            .filter((video) => !this.episodeBlacklistPattern.test(video.title))
+            .map<ProviderEpisodeInfo>((video, index) => ({
+              provider: this.providerName,
+              episodeId: this.generateIdString({ showId, vid: video.id }),
+              episodeTitle: video.title,
+              episodeNumber: video.seq ?? (page - 1) * pageSize + index + 1,
+              episodePart: "whole",
+              episodeEdition: "main",
+            })),
+        );
         return selectEpisodeCandidates(results, episodeNumber, context);
       }
 
-      const total = Number(initialPage?.total ?? 0);
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      const maxPages = Math.min(totalPages, 20);
-      const allVideos = [...initialVideos];
-      for (let page = 1; page <= maxPages; page += 1) {
-        if (page === targetPage) continue;
-        const pageResult = await this.getEpisodesPage(showId, page, pageSize);
-        allVideos.push(...((pageResult?.videos ?? []) as YoukuEpisodeInfo[]));
-      }
-
-      const sortedVideos = [...allVideos].sort(
-        (left, right) =>
-          (left.stage ?? left.published ?? "").localeCompare(right.stage ?? right.published ?? "") ||
-          (left.seq ?? Number.MAX_SAFE_INTEGER) - (right.seq ?? Number.MAX_SAFE_INTEGER),
-      );
+      const sortedVideos = pages
+        .flatMap(({ videos }) => videos)
+        .sort(
+          (left, right) =>
+            (left.stage ?? left.published ?? "").localeCompare(right.stage ?? right.published ?? "") ||
+            (left.seq ?? Number.MAX_SAFE_INTEGER) - (right.seq ?? Number.MAX_SAFE_INTEGER),
+        );
 
       const mainStages = Array.from(
         new Set(
