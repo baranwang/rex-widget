@@ -1,0 +1,26 @@
+{
+  "name": "@rexnow/mediaref-leads",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "rslib build",
+    "dev": "rslib build --watch"
+  },
+  "dependencies": {
+    "@rexnow/libs-fetch": "workspace:^",
+    "@rexnow/libs-storage": "workspace:^"
+  },
+  "devDependencies": {
+    "@rslib/core": "^1.0.7",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

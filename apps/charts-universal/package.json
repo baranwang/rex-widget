@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@rexnow/libs": "^3.4.0",
+    "@rexnow/mediaref-leads": "workspace:^",
     "@rexnow/rslib-plugin": "^3.4.0",
     "@rslib/core": "^1.0.7",
     "@rstest/core": "^0.12.6",
