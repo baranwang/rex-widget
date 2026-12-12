@@ -23,20 +23,21 @@ import { type JsonRecord, type NcmTrackRef, parseTrack } from "./parser";
 import {
   applyServerCookieUpdate,
   cacheArtistAvatars,
+  currentLogin,
   expireLoginCookie,
   getCachedAccount,
   getCachedArtistAvatars,
   getCachedStream,
   getLoginRefreshedAt,
   getOrCreateDeviceId,
-  getRuntimeConfig,
   getServerCookies,
-  hasLoginCookie,
   isLoginExpired,
+  type LoginSnapshot,
   markLoginRefreshed,
   type RuntimeConfig,
   setCachedAccount,
   setCachedStream,
+  syncRuntimeConfig,
 } from "./storage";
 
 export class NeteaseApiError extends Error {
@@ -72,9 +73,9 @@ interface SongUrlEntry {
 
 const SUPPORTED_FORMATS = new Set(["mp3", "flac", "m4a", "aac", "ogg", "wav", "mp4"]);
 
-function buildMergedCookies(config: RuntimeConfig): Record<string, string> {
+function buildMergedCookies(cookie: string): Record<string, string> {
   const server = getServerCookies();
-  const parsed = parseCookieAuthInput(config.cookie);
+  const parsed = parseCookieAuthInput(cookie);
   const merged: Record<string, string> = {};
   if (server.NMTID) {
     merged.NMTID = server.NMTID;
@@ -110,7 +111,7 @@ function parseJsonResponse<T>(raw: unknown): T {
   throw new NeteaseApiError(Widget.i18n("网易云返回了无效数据"), 0, false);
 }
 
-function checkApiCode(data: JsonRecord, allowedCodes: readonly number[]): void {
+function getApiError(data: JsonRecord, allowedCodes: readonly number[]): NeteaseApiError | undefined {
   const rawCode = data.code;
   if (rawCode === undefined || rawCode === null) {
     return;
@@ -120,16 +121,16 @@ function checkApiCode(data: JsonRecord, allowedCodes: readonly number[]): void {
     return;
   }
   if (code === 301 || code === 302 || code === 401) {
-    throw new NeteaseApiError(Widget.i18n("网易云登录状态已失效或需要登录，请检查 Cookie 配置"), code, false);
+    return new NeteaseApiError(Widget.i18n("网易云登录状态已失效或需要登录，请检查 Cookie 配置"), code, false);
   }
   if (code === -460 || code === 460) {
-    throw new NeteaseApiError(Widget.i18n("网易云暂时触发风控限制，请稍后重试"), code, true);
+    return new NeteaseApiError(Widget.i18n("网易云暂时触发风控限制，请稍后重试"), code, true);
   }
   if (code === 405 || code === 429) {
-    throw new NeteaseApiError(Widget.i18n("网易云请求过于频繁，请稍后重试"), code, true);
+    return new NeteaseApiError(Widget.i18n("网易云请求过于频繁，请稍后重试"), code, true);
   }
   const msg = typeof data.message === "string" && data.message.trim() ? data.message.trim() : `code ${code}`;
-  throw new NeteaseApiError(`${Widget.i18n("网易云接口返回错误")} (${msg})`, code, code >= 500);
+  return new NeteaseApiError(`${Widget.i18n("网易云接口返回错误")} (${msg})`, code, code >= 500);
 }
 
 function isTransientTransportError(error: unknown): boolean {
@@ -160,6 +161,26 @@ export async function withTransientRetry<T>(task: (attempt: number) => Promise<T
   throw lastError;
 }
 
+async function request<T extends JsonRecord>(
+  login: LoginSnapshot,
+  requestOptions: Parameters<typeof Widget.http.request>[0],
+  options: { allowedCodes?: readonly number[]; refreshedAt?: number },
+): Promise<T> {
+  try {
+    const response = await Widget.http.request<T>(requestOptions);
+    const parsed = parseJsonResponse<T>(response.data);
+    const error = getApiError(parsed, options.allowedCodes ?? [200]);
+    const update = extractManagedSetCookies(response.headers);
+    if (error) delete update.updates.MUSIC_U;
+    applyServerCookieUpdate(login, update, error ? undefined : options.refreshedAt);
+    if (error) throw error;
+    return parsed;
+  } catch (error) {
+    currentLogin(login);
+    throw error;
+  }
+}
+
 export async function webRequest<T extends JsonRecord = JsonRecord>(
   path: string,
   params: Record<string, string | number | boolean> = {},
@@ -167,7 +188,8 @@ export async function webRequest<T extends JsonRecord = JsonRecord>(
   options: { method?: "GET" | "POST"; allowedCodes?: readonly number[]; timeout?: number } = {},
 ): Promise<T> {
   const method = options.method || "GET";
-  const cookies = buildMergedCookies(config);
+  const login = currentLogin(config);
+  const cookies = buildMergedCookies(login.cookie);
   const queryParams: Record<string, string | number | boolean> = { ...params };
   if (method === "POST" && cookies.__csrf && queryParams.csrf_token === undefined) {
     queryParams.csrf_token = cookies.__csrf;
@@ -192,18 +214,17 @@ export async function webRequest<T extends JsonRecord = JsonRecord>(
     }
   }
 
-  const response = await Widget.http.request<T>({
-    url,
-    method,
-    headers,
-    ...(data !== undefined ? { data } : {}),
-    timeout: options.timeout ?? 18,
-  });
-
-  applyServerCookieUpdate(extractManagedSetCookies(response.headers));
-  const parsed = parseJsonResponse<T>(response.data);
-  checkApiCode(parsed, options.allowedCodes ?? [200]);
-  return parsed;
+  return request<T>(
+    login,
+    {
+      url,
+      method,
+      headers,
+      ...(data !== undefined ? { data } : {}),
+      timeout: options.timeout ?? 18,
+    },
+    options,
+  );
 }
 
 export async function eapiRequest<T extends JsonRecord = JsonRecord>(
@@ -215,9 +236,11 @@ export async function eapiRequest<T extends JsonRecord = JsonRecord>(
     timeout?: number;
     clientProfile?: "pc" | "android" | "osx";
     host?: string;
+    refreshedAt?: number;
   } = {},
 ): Promise<T> {
-  const cookies = buildMergedCookies(config);
+  const login = currentLogin(config);
+  const cookies = buildMergedCookies(login.cookie);
   const now = Date.now();
   const deviceId = getOrCreateDeviceId();
   const client =
@@ -256,22 +279,21 @@ export async function eapiRequest<T extends JsonRecord = JsonRecord>(
 
   const host = options.host || NCM_EAPI_HOST;
   const url = `${host}${path.replace(/^\/api\//, "/eapi/")}`;
-  const response = await Widget.http.request<T>({
-    url,
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      "user-agent": userAgent,
-      cookie: eapiCookie,
+  return request<T>(
+    login,
+    {
+      url,
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": userAgent,
+        cookie: eapiCookie,
+      },
+      data: `params=${encrypted}`,
+      timeout: options.timeout ?? 18,
     },
-    data: `params=${encrypted}`,
-    timeout: options.timeout ?? 18,
-  });
-
-  applyServerCookieUpdate(extractManagedSetCookies(response.headers));
-  const parsed = parseJsonResponse<T>(response.data);
-  checkApiCode(parsed, options.allowedCodes ?? [200]);
-  return parsed;
+    options,
+  );
 }
 
 /**
@@ -280,33 +302,47 @@ export async function eapiRequest<T extends JsonRecord = JsonRecord>(
  * 网易云说登录已失效就清掉登录 Cookie，退回手动 Cookie 或匿名。续期失败不影响本次请求。
  */
 export async function refreshLoginIfDue(config: RuntimeConfig, now = Date.now()): Promise<RuntimeConfig> {
-  if (!hasLoginCookie()) {
+  const login = currentLogin(config);
+  if (!login.qr) {
     return config;
   }
   const last = getLoginRefreshedAt();
   if (last === null) {
     markLoginRefreshed(now);
-    return config;
   }
-  if (now - last < LOGIN_REFRESH_INTERVAL_MS) {
-    return config;
+  if (last === null || now - last < LOGIN_REFRESH_INTERVAL_MS) {
+    return { ...config, cookie: login.cookie };
   }
-  let refreshed = false;
   try {
-    await eapiRequest("/api/login/token/refresh", {}, config, { timeout: 10 });
-    refreshed = true;
+    await eapiRequest("/api/login/token/refresh", {}, config, { timeout: 10, refreshedAt: now });
   } catch (error) {
     if (error instanceof NeteaseApiError && [301, 302, 401].includes(error.code)) {
-      expireLoginCookie();
+      return expireLoginCookie(config, login);
     }
     // 其他错误（网络、风控）下次再试
   }
-  // 先读一次让新 Cookie 生效（会重置计时），再记下这次续期
-  const next = getRuntimeConfig();
-  if (refreshed) {
-    markLoginRefreshed(now);
+  return { ...config, cookie: currentLogin(config).cookie };
+}
+
+type GlobalParams = Parameters<typeof syncRuntimeConfig>[0];
+
+export async function runWithLogin<Result>(
+  params: GlobalParams,
+  load: (config: RuntimeConfig) => Promise<Result>,
+): Promise<Result> {
+  const config = await refreshLoginIfDue(syncRuntimeConfig(params));
+  currentLogin(config);
+  try {
+    return await load(config);
+  } finally {
+    currentLogin(config);
   }
-  return next;
+}
+
+export function withLogin<Params extends GlobalParams, Result>(
+  load: (params: Params, config: RuntimeConfig) => Promise<Result>,
+) {
+  return (params: Params) => runWithLogin(params, (config) => load(params, config));
 }
 
 export async function resolveAccountUid(config: RuntimeConfig): Promise<{ uid: string; nickname: string }> {
@@ -317,8 +353,7 @@ export async function resolveAccountUid(config: RuntimeConfig): Promise<{ uid: s
   if (!parsedAuth.hasMusicU) {
     throw new Error(Widget.i18n("请在模块设置中填写包含 MUSIC_U 的网易云音乐 Cookie 后查看个人内容"));
   }
-  const cacheKey = parsedAuth.cookies.MUSIC_U;
-  const cached = getCachedAccount(cacheKey);
+  const cached = getCachedAccount(config);
   if (cached) {
     return { uid: cached.uid, nickname: cached.nickname };
   }
@@ -334,7 +369,7 @@ export async function resolveAccountUid(config: RuntimeConfig): Promise<{ uid: s
     throw new Error(Widget.i18n("网易云登录状态已失效或 Cookie 无效，请更新包含 MUSIC_U 的 Cookie"));
   }
   const nickname = typeof response.profile.nickname === "string" ? response.profile.nickname : "";
-  setCachedAccount(uid, nickname, cacheKey);
+  setCachedAccount(config, uid, nickname);
   return { uid, nickname };
 }
 
@@ -376,6 +411,7 @@ function pickStreamEntry(entries: SongUrlEntry[], songId: string): SongUrlEntry 
 }
 
 export async function resolveAudioStream(songId: string, config: RuntimeConfig): Promise<ResolvedAudioStream> {
+  currentLogin(config);
   const cached = getCachedStream(songId, config.quality, config.allowTrial);
   if (cached) {
     return {
@@ -454,7 +490,7 @@ export async function resolveAudioStream(songId: string, config: RuntimeConfig):
   const level = typeof chosen.level === "string" && chosen.level ? chosen.level : config.quality;
   const bitrate = typeof chosen.br === "number" && Number.isFinite(chosen.br) ? chosen.br : 0;
 
-  setCachedStream(songId, config.quality, config.allowTrial, {
+  setCachedStream(config, songId, {
     url: secureUrl,
     format,
     level,
@@ -637,7 +673,7 @@ export async function fetchArtistAvatarsBatch(
   }
 
   if (Object.keys(newlyFetched).length) {
-    cacheArtistAvatars(newlyFetched);
+    cacheArtistAvatars(config, newlyFetched);
   }
 
   return result;

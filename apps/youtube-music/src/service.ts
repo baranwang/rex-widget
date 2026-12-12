@@ -5,10 +5,11 @@ import {
   browseTv,
   callInnertube,
   enrichTrackDurations,
-  refreshLoginIfDue,
   reportPlaybackHistory,
   resolveAudioStream,
   resolvePlayerType,
+  runWithLogin,
+  withLogin,
 } from "./client";
 import {
   albumLink,
@@ -60,7 +61,6 @@ import {
   getContinuationToken,
   getLastPlayedVideoId,
   getRadioSeeds,
-  getRuntimeConfig,
   getSearchSeenIds,
   isLoginExpired,
   type RuntimeConfig,
@@ -68,7 +68,6 @@ import {
   setContinuationToken,
   setLastPlayedVideoId,
   setSearchSeenIds,
-  syncRuntimeConfig,
 } from "./storage";
 
 interface CommonGlobalParams {
@@ -84,10 +83,14 @@ interface PaginationParams {
   offset?: string;
 }
 
-/** 每个入口统一从这里拿配置：同步全局参数，必要时顺手续期登录令牌 */
-function loadConfig(params?: Parameters<typeof syncRuntimeConfig>[0]): Promise<RuntimeConfig> {
-  return refreshLoginIfDue(syncRuntimeConfig(params));
-}
+export const handleHome = withLogin(loadHome);
+export const handleCharts = withLogin(loadCharts);
+export const handleNewReleases = withLogin(loadNewReleases);
+export const handleGenres = withLogin(loadGenres);
+export const handleRadios = withLogin(loadRadios);
+export const handleArtists = withLogin(loadArtists);
+export const handleLibrary = withLogin(loadLibrary);
+export const handleSearch = withLogin(loadSearch);
 
 function parsePage(page?: string): number {
   const parsed = Number(page);
@@ -111,7 +114,10 @@ async function sectionsToRexItems(
   const tracks = sections.flatMap((s) => s.tracks);
   if ((filter === "all" || filter === "songs") && tracks.length) {
     await enrichTrackDurations(tracks, config);
-    rememberRadioSeeds(tracks.slice(0, 6).map((t) => t.id));
+    rememberRadioSeeds(
+      config,
+      tracks.slice(0, 6).map((track) => track.id),
+    );
   }
 
   const out: VideoItem[] = [];
@@ -139,14 +145,14 @@ async function sectionsToRexItems(
   }
 
   const deduped = dedupeVideoItems(out);
-  cacheSongMetaList(deduped);
+  cacheSongMetaList(config, deduped);
   return deduped;
 }
 
-export async function handleHome(
+async function loadHome(
   params: CommonGlobalParams & PaginationParams & { filter?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const filter = (params.filter || "all") as "all" | "songs" | "albums" | "playlists";
   const page = parsePage(params.page);
   if (!config.accessToken && config.cookie && !parseCookieAuthInput(config.cookie).hasSapisid) {
@@ -184,7 +190,7 @@ export async function handleHome(
   let items = await sectionsToRexItems(sections, config, filter);
 
   if (next && items.length) {
-    setContinuationToken(scope, page + 1, next);
+    setContinuationToken(config, scope, page + 1, next);
   }
 
   // Fallback to FEmusic_explore on page 1 if signed-out Home returned no music items (e.g. region/IP restrictions).
@@ -196,10 +202,10 @@ export async function handleHome(
   return items;
 }
 
-export async function handleCharts(
+async function loadCharts(
   params: CommonGlobalParams & PaginationParams & { category?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const category = (params.category || "all") as "all" | "songs" | "playlists" | "artists";
   const answer = await browseById("FEmusic_charts", config);
   const sections = sectionsOf(answer);
@@ -208,7 +214,10 @@ export async function handleCharts(
     const tracks = sections.flatMap((s) => s.tracks);
     if (tracks.length) {
       await enrichTrackDurations(tracks, config);
-      rememberRadioSeeds(tracks.slice(0, 6).map((t) => t.id));
+      rememberRadioSeeds(
+        config,
+        tracks.slice(0, 6).map((track) => track.id),
+      );
     }
     const items = dedupeVideoItems([
       ...tracks.map(toRexSong),
@@ -216,7 +225,7 @@ export async function handleCharts(
       ...sections.flatMap((s) => s.albums).map(toRexAlbum),
       ...sections.flatMap((s) => s.artists).map((a) => toRexArtist(a)),
     ]);
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return sliceByPage(items, params);
   }
 
@@ -224,10 +233,10 @@ export async function handleCharts(
   return sliceByPage(items, params);
 }
 
-export async function handleNewReleases(
+async function loadNewReleases(
   params: CommonGlobalParams & PaginationParams & { category?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const category = (params.category || "all") as "all" | "albums" | "songs" | "playlists";
   const answer = await browseById("FEmusic_new_releases", config);
   const items = await sectionsToRexItems(sectionsOf(answer), config, category);
@@ -251,10 +260,10 @@ async function fetchPlaylistTracks(playlistId: string, config: RuntimeConfig, ma
   return enrichTrackDurations(collected, config);
 }
 
-export async function handleGenres(
+async function loadGenres(
   params: CommonGlobalParams & PaginationParams & { genreId?: string; section?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const rawGenreId = (params.genreId || "").trim();
 
   if (!rawGenreId) {
@@ -301,7 +310,7 @@ export async function handleGenres(
     const tracks = await fetchPlaylistTracks(plId, config, 1);
     if (section === "songs") {
       const items = tracks.map(toRexSong);
-      cacheSongMetaList(items);
+      cacheSongMetaList(config, items);
       return sliceByPage(items, params);
     }
     if (section === "artists") {
@@ -362,7 +371,7 @@ export async function handleGenres(
       await enrichTrackDurations(tracks, config);
     }
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return sliceByPage(items, params);
   }
 
@@ -381,13 +390,13 @@ async function resolvePersonalRadioSeed(config: RuntimeConfig): Promise<string> 
   const home = await browseById("FEmusic_home", config);
   const homeTrack = sectionsOf(home).flatMap((s) => s.tracks)[0];
   if (homeTrack?.id) {
-    rememberRadioSeeds([homeTrack.id]);
+    rememberRadioSeeds(config, [homeTrack.id]);
     return homeTrack.id;
   }
   const newReleases = await browseById("FEmusic_new_releases", config);
   const releaseTrack = sectionsOf(newReleases).flatMap((s) => s.tracks)[0];
   if (releaseTrack?.id) {
-    rememberRadioSeeds([releaseTrack.id]);
+    rememberRadioSeeds(config, [releaseTrack.id]);
     return releaseTrack.id;
   }
   return "";
@@ -446,10 +455,10 @@ async function fetchRadioQueue(radioId: string, config: RuntimeConfig): Promise<
   return enrichTrackDurations(tracks, config);
 }
 
-export async function handleRadios(
+async function loadRadios(
   params: CommonGlobalParams & PaginationParams & { radioId?: string; section?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const rawRadioId = (params.radioId || "").trim();
 
   if (!rawRadioId) {
@@ -493,7 +502,7 @@ export async function handleRadios(
 
   if (section === "songs") {
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return sliceByPage(items, params);
   }
   if (section === "artists") {
@@ -525,10 +534,10 @@ export async function handleRadios(
   return [];
 }
 
-export async function handleArtists(
+async function loadArtists(
   params: CommonGlobalParams & PaginationParams & { peopleId?: string; section?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const peopleId = (params.peopleId || "").trim();
 
   if (!peopleId) {
@@ -618,14 +627,14 @@ export async function handleArtists(
     artists: track.artists.length ? track.artists : artistName ? [{ id: peopleId, name: artistName }] : [],
   }));
   const items = dedupeVideoItems(normalizedTracks.map(toRexSong));
-  cacheSongMetaList(items);
+  cacheSongMetaList(config, items);
   return sliceByPage(items, params);
 }
 
-export async function handleLibrary(
+async function loadLibrary(
   params: CommonGlobalParams & PaginationParams & { tab?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   // 手动填写的 Cookie 照旧走网页版接口；只有登录令牌时改走电视版接口
   const useLoginToken = !hasAccountAuth(config) && Boolean(config.accessToken);
   if (!useLoginToken) {
@@ -667,7 +676,7 @@ export async function handleLibrary(
     const tracks = sectionsOf(answer).flatMap((s) => s.tracks);
     await enrichTrackDurations(tracks, config);
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return sliceByPage(items, params);
   }
 
@@ -685,11 +694,11 @@ export async function handleLibrary(
   }
   const { items, token } = rowsOf(answer);
   if (token) {
-    setContinuationToken(scope, page + 1, token);
+    setContinuationToken(config, scope, page + 1, token);
   }
   const tracks = await enrichTrackDurations(ofKind(items, "track"), config);
   const rexItems = dedupeVideoItems(tracks.map(toRexSong));
-  cacheSongMetaList(rexItems);
+  cacheSongMetaList(config, rexItems);
   return rexItems;
 }
 
@@ -707,7 +716,7 @@ async function handleTvLibrary(
   if (tab === "history") {
     const { tracks } = tvTilesOf(await browseTv({ browseId: "FEmusic_history" }, config));
     const items = dedupeVideoItems(tracks.map(toRexSong));
-    cacheSongMetaList(items);
+    cacheSongMetaList(config, items);
     return sliceByPage(items, params);
   }
   const scope = `library:liked:tv:${config.language}`;
@@ -723,10 +732,10 @@ async function handleTvLibrary(
   }
   const { tracks, token } = tvTilesOf(answer);
   if (token) {
-    setContinuationToken(scope, page + 1, token);
+    setContinuationToken(config, scope, page + 1, token);
   }
   const items = dedupeVideoItems(tracks.map(toRexSong));
-  cacheSongMetaList(items);
+  cacheSongMetaList(config, items);
   return items;
 }
 
@@ -742,7 +751,7 @@ async function loadTvPlaylistDetail(plainId: string, config: RuntimeConfig): Pro
     token = next.token;
   }
   const rexTracks = tracks.map(toRexSong);
-  cacheSongMetaList(rexTracks);
+  cacheSongMetaList(config, rexTracks);
   const cover = tracks[0]?.imageUrl;
   return {
     id: plainId,
@@ -755,10 +764,10 @@ async function loadTvPlaylistDetail(plainId: string, config: RuntimeConfig): Pro
   };
 }
 
-export async function handleSearch(
+async function loadSearch(
   params: CommonGlobalParams & PaginationParams & { keyword?: string; kind?: string },
+  config: RuntimeConfig,
 ): Promise<VideoItem[]> {
-  const config = await loadConfig(params);
   const query = (params.keyword || "").trim();
   if (!query) {
     return [];
@@ -784,16 +793,17 @@ export async function handleSearch(
         for (const playlist of section.playlists) out.push(toRexPlaylist(playlist));
       }
       const deduped = dedupeVideoItems(out);
-      clearContinuationTokens(scope);
+      clearContinuationTokens(config, scope);
       const directToken = nextToken(findOne(answer, "sectionListRenderer")) || rowsOf(answer).token;
       if (directToken) {
-        setContinuationToken(scope, 2, directToken);
+        setContinuationToken(config, scope, 2, directToken);
       }
       setSearchSeenIds(
+        config,
         scope,
         deduped.map((item) => String(item.id)),
       );
-      cacheSongMetaList(deduped);
+      cacheSongMetaList(config, deduped);
       return deduped;
     }
 
@@ -810,7 +820,7 @@ export async function handleSearch(
 
     const { items, token: next } = rowsOf(answer);
     if (next) {
-      setContinuationToken(scope, page + 1, next);
+      setContinuationToken(config, scope, page + 1, next);
     }
     const seenIds = getSearchSeenIds(scope);
     const unseen = items.filter((item) => !seenIds.has(item.value.id));
@@ -826,7 +836,7 @@ export async function handleSearch(
         return toRexSong(item.value);
       }),
     );
-    cacheSongMetaList(out);
+    cacheSongMetaList(config, out);
     return out;
   }
 
@@ -845,7 +855,7 @@ export async function handleSearch(
 
   let answer: JsonRecord;
   if (page === 1) {
-    clearContinuationTokens(scope);
+    clearContinuationTokens(config, scope);
     answer = await callInnertube("search", { query, params: filter }, config);
   } else {
     const token = getContinuationToken(scope, page);
@@ -857,7 +867,7 @@ export async function handleSearch(
 
   const { items, token: next } = rowsOf(answer);
   if (next) {
-    setContinuationToken(scope, page + 1, next);
+    setContinuationToken(config, scope, page + 1, next);
   }
 
   let matched = ofKind(items, singleKind);
@@ -880,7 +890,7 @@ export async function handleSearch(
   if (singleKind === "track") {
     const tracks = await enrichTrackDurations(matched as YtmTrackRef[], config);
     const rexItems = dedupeVideoItems(tracks.map(toRexSong));
-    cacheSongMetaList(rexItems);
+    cacheSongMetaList(config, rexItems);
     return rexItems;
   }
   if (singleKind === "album") {
@@ -896,7 +906,7 @@ async function loadSongDetail(videoId: string, config: RuntimeConfig): Promise<V
   const cachedMeta = getCachedSongMeta(videoId);
   const stream = await resolveAudioStream(videoId, config);
 
-  setLastPlayedVideoId(videoId);
+  setLastPlayedVideoId(config, videoId);
   // Best-effort optional history reporting off the playback critical path
   void reportPlaybackHistory(videoId, config);
 
@@ -951,7 +961,7 @@ async function loadAlbumDetail(browseId: string, config: RuntimeConfig): Promise
   }));
   const tracks = await enrichTrackDurations(rawTracks, config);
   const rexTracks = tracks.map(toRexSong);
-  cacheSongMetaList(rexTracks);
+  cacheSongMetaList(config, rexTracks);
 
   const relatedAlbums = dedupeVideoItems(
     sectionsOf(answer)
@@ -1021,7 +1031,7 @@ async function loadWebPlaylistDetail(plainId: string, config: RuntimeConfig): Pr
 
   const tracks = await enrichTrackDurations(rawTracks, config);
   const rexTracks = tracks.map(toRexSong);
-  cacheSongMetaList(rexTracks);
+  cacheSongMetaList(config, rexTracks);
 
   return {
     id: plainId,
@@ -1041,13 +1051,9 @@ export async function handleDetail(link: string): Promise<VideoItem> {
   if (!parsed) {
     throw new Error(`${Widget.i18n("无法识别的详情链接")}: ${link}`);
   }
-  const config = await refreshLoginIfDue(getRuntimeConfig());
-
-  if (parsed.kind === "song") {
-    return loadSongDetail(parsed.id, config);
-  }
-  if (parsed.kind === "album") {
-    return loadAlbumDetail(parsed.id, config);
-  }
-  return loadPlaylistDetail(parsed.id, config);
+  return runWithLogin(undefined, (config) => {
+    if (parsed.kind === "song") return loadSongDetail(parsed.id, config);
+    if (parsed.kind === "album") return loadAlbumDetail(parsed.id, config);
+    return loadPlaylistDetail(parsed.id, config);
+  });
 }
