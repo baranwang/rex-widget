@@ -1,6 +1,6 @@
 import MD5 from "crypto-js/md5.js";
 import { XMLParser } from "fast-xml-parser";
-import { z } from "../../runtime";
+import { TTL_5_MINUTES, z } from "../../runtime";
 import { BaseScraper, type ProviderEpisodeInfo } from "../base";
 import {
   type EpisodeMatchContext,
@@ -195,17 +195,18 @@ export class IqiyiScraper extends BaseScraper<typeof iqiyiIdSchema> {
 
     params.sign = this.createSign(params);
 
-    try {
-      const response = await this.fetch.get("https://www.iqiyi.com/prelw/tvg/v2/lw/base_info", {
-        params,
-        schema: iqiyiV3ApiResponseSchema,
-      });
+    const response = await this.fetch.get("https://www.iqiyi.com/prelw/tvg/v2/lw/base_info", {
+      params,
+      schema: iqiyiV3ApiResponseSchema,
+      cache: { cacheKey: `iqiyi:episodes:v3:${entityId}`, ttl: TTL_5_MINUTES },
+    });
+    if (!response.data) return [];
 
-      if (!response.data) {
-        return [];
-      }
-
-      const videos = (await this.pickAlbumGroups(entityId, response.data)).flatMap((group) => group.videos);
+    const groups = await this.pickAlbumGroups(entityId, response.data);
+    const ambiguousCollection =
+      groups.length > 1 && groups.some((group) => !group.entityId || group.entityId !== groups[0].entityId);
+    const albums = ambiguousCollection ? groups : [{ videos: groups.flatMap((group) => group.videos) }];
+    return albums.flatMap(({ videos }, groupIndex) => {
       const isVariety =
         forceVariety ||
         isVarietyEpisodeList(
@@ -252,7 +253,7 @@ export class IqiyiScraper extends BaseScraper<typeof iqiyiIdSchema> {
         return {
           provider: this.providerName,
           episodeId: this.generateIdString({ entityId, episodeId: entityId }),
-          episodeTitle: ep.title,
+          episodeTitle: ambiguousCollection && context?.listAll ? `[分组 ${groupIndex + 1}] ${ep.title}` : ep.title,
           episodeNumber: isVariety
             ? (identity.episodeNumber ?? 0)
             : useAlbumOrder
@@ -262,6 +263,7 @@ export class IqiyiScraper extends BaseScraper<typeof iqiyiIdSchema> {
                 : episodeIndex,
           episodePart: identity.part,
           episodeEdition: identity.edition,
+          ...(ambiguousCollection ? { ambiguousCollection } : {}),
           ...(isVariety ? { variety: true } : {}),
           // 只给综艺带日期：电视剧一天两集，按日期会挑出两集。
           ...(isVariety && ep.airDate ? { airDate: ep.airDate } : {}),
@@ -269,10 +271,7 @@ export class IqiyiScraper extends BaseScraper<typeof iqiyiIdSchema> {
       });
 
       return episodes;
-    } catch (error) {
-      this.logger.error("获取分集时发生错误：", error);
-      return [];
-    }
+    });
   }
 
   /**

@@ -11,6 +11,7 @@ export {
   collectionProviderIdString,
   generateProviderIdString,
   parseProviderIdString,
+  splitProviderIdString,
 } from "./provider-id";
 export type { ProviderName } from "./provider-metadata";
 export { isProviderName, providerNames } from "./provider-metadata";

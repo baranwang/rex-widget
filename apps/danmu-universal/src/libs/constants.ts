@@ -27,7 +27,6 @@ export const searchDanmuParamsSchema = z.object({
   qihooSearch: z.stringbool().catch(false).optional().default(false),
 });
 
-/** 「全部期」条目的 animeId 前缀：精确匹配不上的综艺合集，getDetail 时列出全部期让用户选。 */
 export const ALL_EPISODES_ANIME_PREFIX = "all|";
 
 export const EMPTY_ANIME_CONFIG = {
