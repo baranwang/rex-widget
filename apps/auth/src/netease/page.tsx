@@ -59,6 +59,7 @@ const Layout: FC<PropsWithChildren> = ({ children }) => (
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       <meta name="robots" content="noindex" />
       <title>登录网易云音乐 · Rex</title>
+      <script defer src="https://u.baran.wang/script.js" data-website-id="cdbb8147-72e1-42bb-8a96-664d489f98ac" />
       <ViteClient />
       <Link href="/src/netease/browser/login.css" rel="stylesheet" />
     </head>
