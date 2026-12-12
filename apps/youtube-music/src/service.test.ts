@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, rs, test } from "@rstest/core";
 import "./index";
 
@@ -874,4 +875,210 @@ describe("Rex YouTube Music widget", () => {
     expect(seen).toEqual(["Bearer ya29.revoked", "Bearer ya29.fresh"]);
     expect(storedRefreshToken()).toBe("1//valid");
   });
+});
+
+describe("YouTube Music login sessions", () => {
+  function signIn(name: string, expired = false) {
+    Widget.storage.set(
+      "ytm:loginToken",
+      JSON.stringify({
+        accessToken: name,
+        refreshToken: `refresh-${name}`,
+        expiresAt: Date.now() + (expired ? -1 : 3_600_000),
+      }),
+    );
+  }
+
+  function liked(page = "1", cookie = "") {
+    return loadLibrary({ tab: "liked", page, cookie } as LoadLibraryParams);
+  }
+
+  beforeEach(() => Widget.storage.clear());
+  afterEach(() => {
+    rs.restoreAllMocks();
+    Widget.storage.clear();
+  });
+
+  test("logout while renewing prevents token restoration and the subsequent browse", async () => {
+    signIn("A", true);
+    const spy = mockWidgetHttp(async () => {
+      await logoutYoutube({} as never);
+      return { accessToken: "late" };
+    });
+
+    await expect(liked()).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
+    expect(Widget.storage.get("ytm:loginExpired")).toBeFalsy();
+  });
+
+  for (const stage of ["refresh", "browse", "retry"]) {
+    test(`a late ${stage} 401 cannot clear or renew the new login`, async () => {
+      signIn("A", stage === "refresh");
+      const seen: string[] = [];
+      mockWidgetHttp(({ headers, data }) => {
+        const refresh = (data as { refreshToken?: string }).refreshToken;
+        seen.push(refresh || String(headers?.authorization));
+        if (stage === "retry" && refresh) return { accessToken: "renewed" };
+        if (stage !== "retry" || headers?.authorization === "Bearer renewed") signIn("B");
+        throw new Error("HTTP 401: unauthorized");
+      });
+
+      await expect(liked()).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+      expect(seen).toEqual(
+        stage === "retry"
+          ? ["Bearer A", "refresh-A", "Bearer renewed"]
+          : [stage === "refresh" ? "refresh-A" : "Bearer A"],
+      );
+      expect(storedRefreshToken()).toBe("refresh-B");
+      expect(Widget.storage.get("ytm:loginExpired")).toBeFalsy();
+    });
+  }
+
+  test("a late TV page cannot replace the new account's continuation", async () => {
+    signIn("A");
+    const seen: string[] = [];
+    mockWidgetHttp(async ({ headers, data }) => {
+      const continuation = (data as { continuation?: string }).continuation;
+      seen.push(`${headers?.authorization}:${continuation || "first"}`);
+      if (headers?.authorization === "Bearer A") {
+        signIn("B");
+        await liked();
+        return { nextContinuationData: { continuation: "A-next" } };
+      }
+      return { nextContinuationData: { continuation: "B-next" } };
+    });
+
+    await expect(liked()).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+    await liked("2");
+    expect(seen).toEqual(["Bearer A:first", "Bearer B:first", "Bearer B:B-next"]);
+  });
+
+  test("changing manual accounts drops pagination, search state and personal radio preferences", async () => {
+    const spy = mockWidgetHttp(() => ({
+      musicPlaylistShelfRenderer: { contents: [], nextContinuationData: { continuation: "A-next" } },
+    }));
+    await liked("1", "SAPISID=A");
+    Widget.storage.set("ytm:lastPlayed", "A-song");
+    Widget.storage.set("ytm:radioSeeds", ["A-seed"]);
+    Widget.storage.set("ytm:searchSeen", { query: ["A-result"] });
+    await liked("2", "SAPISID=B");
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    for (const key of ["ytm:lastPlayed", "ytm:radioSeeds", "ytm:searchSeen"]) {
+      expect(Widget.storage.get(key)).toBeFalsy();
+    }
+  });
+
+  test("a manual account stays active while an unused token is signed out during renewal", async () => {
+    signIn("A", true);
+    const seen: string[] = [];
+    mockWidgetHttp(async ({ url, headers }) => {
+      if (url.endsWith("/refresh")) {
+        await logoutYoutube({} as never);
+        return { accessToken: "late" };
+      }
+      seen.push(String(headers?.cookie));
+      return {};
+    });
+
+    await expect(liked("1", "SAPISID=manual")).resolves.toEqual([]);
+    expect(seen).toEqual(["SAPISID=manual"]);
+    expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
+  });
+
+  test("a refresh 401 from the host still expires the token and keeps the manual account", async () => {
+    signIn("A", true);
+    mockWidgetHttp(({ url, headers }) => {
+      if (url.endsWith("/refresh")) throw runInNewContext('new Error("HTTP 401: unauthorized")');
+      expect(headers?.cookie).toBe("SAPISID=manual");
+      return {};
+    });
+    await expect(liked("1", "SAPISID=manual")).resolves.toEqual([]);
+    expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
+  });
+
+  test("a private playlist continues with the token renewed on the first TV page", async () => {
+    signIn("A");
+    const seen: string[] = [];
+    mockWidgetHttp(({ url, headers, data }) => {
+      if (url.endsWith("/refresh")) return { accessToken: "renewed" };
+      const continuation = (data as { continuation?: string }).continuation;
+      seen.push(`${headers?.authorization}:${continuation || "first"}`);
+      if (headers?.authorization === "Bearer A") throw new Error("HTTP 401: unauthorized");
+      return continuation ? {} : { nextContinuationData: { continuation: "next" } };
+    });
+
+    await loadDetail("ytm:playlist:LM");
+    expect(seen).toEqual(["Bearer A:first", "Bearer renewed:first", "Bearer renewed:next"]);
+  });
+
+  test("a delayed TV 401 reuses the parallel renewal without refreshing twice", async () => {
+    signIn("A");
+    const seen: string[] = [];
+    mockWidgetHttp(async ({ url, headers }) => {
+      if (url.endsWith("/refresh")) {
+        seen.push("refresh");
+        return { accessToken: "fresh" };
+      }
+      seen.push(String(headers?.authorization));
+      if (seen.length === 1) await liked();
+      if (headers?.authorization === "Bearer A") throw new Error("HTTP 401: unauthorized");
+      return {};
+    });
+
+    await expect(liked()).resolves.toEqual([]);
+    expect(seen).toEqual(["Bearer A", "Bearer A", "refresh", "Bearer fresh", "Bearer fresh"]);
+  });
+
+  test("a rejected retry expires the current login after one renewal", async () => {
+    signIn("A");
+    const spy = mockWidgetHttp(({ url }) => {
+      if (url.endsWith("/refresh")) return { accessToken: "renewed" };
+      throw new Error("HTTP 401: unauthorized");
+    });
+
+    await expect(liked()).rejects.toThrow(/重新登录|sign in again/);
+    expect(spy).toHaveBeenCalledTimes(3);
+    expect(Widget.storage.get("ytm:loginToken")).toBeFalsy();
+    expect(Widget.storage.get("ytm:loginExpired")).toBeTruthy();
+  });
+
+  test("logout during anonymous playback prevents fallback, caching and history updates", async () => {
+    signIn("A");
+    const spy = mockWidgetHttp(async ({ url }) => {
+      if (url.includes("/visitor_id")) return { responseContext: { visitorData: "visitor" } };
+      await logoutYoutube({} as never);
+      return { playabilityStatus: { status: "LOGIN_REQUIRED" } };
+    });
+
+    await expect(loadDetail("ytm:song:track")).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(Widget.storage.get("ytm:lastPlayed")).toBeFalsy();
+    expect(Widget.storage.get("ytm:streams")).toBeFalsy();
+  });
+
+  for (const late of ["success", "401"]) {
+    test(`a concurrent renewal's late ${late} uses the already refreshed token`, async () => {
+      signIn("A", true);
+      let renewals = 0;
+      const seen: string[] = [];
+      mockWidgetHttp(async ({ url, headers }) => {
+        if (!url.endsWith("/refresh")) {
+          seen.push(String(headers?.authorization));
+          return {};
+        }
+        if (++renewals === 1) {
+          await liked();
+          if (late === "401") throw new Error("HTTP 401: unauthorized");
+          return { accessToken: "late" };
+        }
+        return { accessToken: "fresh", refreshToken: "rotated" };
+      });
+
+      await expect(liked()).resolves.toEqual([]);
+      expect(seen).toEqual(["Bearer fresh", "Bearer fresh"]);
+      expect(storedRefreshToken()).toBe("rotated");
+    });
+  }
 });

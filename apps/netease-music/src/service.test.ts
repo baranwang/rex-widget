@@ -402,6 +402,7 @@ describe("netease-music service", () => {
     stubHttp((opts) => {
       if (opts.url.includes("/eapi/song/enhance/player/url/v1")) {
         v1Calls++;
+        if (v1Calls > 1) expect(opts.headers?.cookie).toContain("NMTID=refreshed_nmtid");
         return {
           data: { code: -460, message: "Cheating" },
           headers: { "set-cookie": "NMTID=refreshed_nmtid; Expires=Thu, 21 Nov 2030 00:00:00 GMT; Path=/" },
@@ -1116,19 +1117,17 @@ describe("login cookie from the auth worker", () => {
   });
 
   test("account cache is dropped when the effective cookie changes through login or logout", () => {
-    syncRuntimeConfig({ cookie: "" });
-    setCachedAccount("1", "anon", "k");
-    syncRuntimeConfig({ cookie: "" });
-    expect(getCachedAccount("k")).not.toBeNull();
+    const manual = syncRuntimeConfig({ cookie: "MUSIC_U=manual" });
+    setCachedAccount(manual, "1", "manual");
+    expect(getCachedAccount(syncRuntimeConfig({ cookie: "MUSIC_U=manual" }))).not.toBeNull();
 
     Widget.storage.set("ncm:loginCookie", "MUSIC_U=login");
-    syncRuntimeConfig({ cookie: "" });
-    expect(getCachedAccount("k")).toBeNull();
+    const login = getRuntimeConfig();
+    expect(getCachedAccount(login)).toBeNull();
 
-    setCachedAccount("2", "me", "k");
+    setCachedAccount(login, "2", "me");
     clearLoginCookie();
-    syncRuntimeConfig({ cookie: "" });
-    expect(getCachedAccount("k")).toBeNull();
+    expect(getCachedAccount(getRuntimeConfig())).toBeNull();
   });
 
   test("reading config without syncing still drops cached streams after login or logout", () => {
@@ -1139,16 +1138,14 @@ describe("login cookie from the auth worker", () => {
       bitrate: 128000,
       isTrial: true,
     };
-    syncRuntimeConfig({ cookie: "" });
-    setCachedStream("1", "exhigh", false, stream);
+    setCachedStream(syncRuntimeConfig({ cookie: "" }), "1", stream);
     expect(getCachedStream("1", "exhigh", false)).not.toBeNull();
 
-    // 登录后直接播放（loadDetail 只走 getRuntimeConfig，不经过 syncRuntimeConfig）
     Widget.storage.set("ncm:loginCookie", "MUSIC_U=vip");
     expect(getRuntimeConfig().cookie).toBe("MUSIC_U=vip");
     expect(getCachedStream("1", "exhigh", false)).toBeNull();
 
-    setCachedStream("1", "exhigh", false, stream);
+    setCachedStream(getRuntimeConfig(), "1", stream);
     clearLoginCookie();
     expect(getRuntimeConfig().cookie).toBe("");
     expect(getCachedStream("1", "exhigh", false)).toBeNull();
@@ -1198,7 +1195,7 @@ describe("login cookie refresh", () => {
   });
 
   test("drops an expired login and asks to log in again", async () => {
-    stubHttp(() => ({ data: { code: 301, message: "未登录" } }));
+    stubHttp(() => ({ data: { code: 301, message: "未登录" }, headers: { "set-cookie": "MUSIC_U=rejected" } }));
 
     const config = await refreshLoginIfDue(getRuntimeConfig(), DAY_LATER());
     expect(hasLoginCookie()).toBe(false);
@@ -1227,11 +1224,118 @@ describe("login cookie refresh", () => {
   });
 
   test("a rotated MUSIC_U from any response replaces the login cookie", async () => {
+    setCachedAccount(getRuntimeConfig(), "1", "A");
     stubHttp(() => ({
       data: { code: 200, result: [] },
       headers: { "set-cookie": "MUSIC_U=rotated; Path=/" },
     }));
     await handleHome({});
     expect(getRuntimeConfig().cookie).toBe("MUSIC_U=rotated; __csrf=c");
+    expect(getCachedAccount(getRuntimeConfig())?.uid).toBe("1");
+  });
+
+  for (const code of [200, 301]) {
+    test(`a late refresh (${code}) cannot overwrite or expire a new QR login`, async () => {
+      Widget.storage.set("ncm:loginRefreshedAt", Date.now() - LOGIN_REFRESH_INTERVAL_MS - 1000);
+      const spy = stubHttp(() => {
+        Widget.storage.set("ncm:loginCookie", "MUSIC_U=B");
+        return { data: { code }, headers: code === 200 ? { "set-cookie": "MUSIC_U=late; Path=/" } : undefined };
+      });
+
+      await expect(handleHome({ filter: "daily" })).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(Widget.storage.get("ncm:loginCookie")).toBe("MUSIC_U=B");
+      expect(isLoginExpired()).toBe(false);
+    });
+  }
+
+  test("logout ends the session even if the same QR cookie is immediately restored", async () => {
+    stubHttp(() => {
+      clearLoginCookie();
+      Widget.storage.set("ncm:loginCookie", "MUSIC_U=old; __csrf=c");
+      return { data: { code: 200 }, headers: { "set-cookie": "MUSIC_U=late" } };
+    });
+
+    await expect(handleHome({ filter: "daily" })).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=old; __csrf=c");
+  });
+
+  test("a late account response cannot change a new login's cookies or cache", async () => {
+    const spy = stubHttp(() => {
+      Widget.storage.set("ncm:loginCookie", "MUSIC_U=B");
+      setCachedAccount(getRuntimeConfig(), "2", "B");
+      Widget.storage.set("ncm:serverCookies", { __csrf: "B" });
+      return {
+        data: { code: 200, profile: { userId: 1, nickname: "A" } },
+        headers: { "set-cookie": "MUSIC_U=late; Path=/, __csrf=A; Path=/" },
+      };
+    });
+
+    await expect(handleLibrary({ tab: "liked" })).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=B");
+    expect(getCachedAccount(getRuntimeConfig())?.uid).toBe("2");
+    expect(Widget.storage.get("ncm:serverCookies")).toEqual({ __csrf: "B" });
+  });
+
+  test("a late stream cannot replace the new login's playable URL", async () => {
+    stubHttp(({ url }) => {
+      if (!url.includes("/player/url")) return { data: { code: 200 } };
+      Widget.storage.set("ncm:loginCookie", "MUSIC_U=B");
+      setCachedStream(getRuntimeConfig(), "123", {
+        url: "https://example.com/B.mp3",
+        format: "mp3",
+        level: "exhigh",
+        bitrate: 320000,
+        isTrial: false,
+      });
+      return { data: { code: 200, data: [{ id: 123, url: "https://example.com/A.mp3" }] } };
+    });
+
+    await expect(handleDetail("ncm:song:123")).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
+    expect((await handleDetail("ncm:song:123")).videoUrl).toBe("https://example.com/B.mp3");
+  });
+
+  test("a concurrent rotation preserves daily songs but discards earlier credential updates", async () => {
+    stubHttp(async ({ url }) => {
+      if (url.includes("/playlist/highquality/list")) {
+        return { data: { code: 200 }, headers: { "set-cookie": "MUSIC_U=fresh; Path=/, __csrf=new" } };
+      }
+      await handleHome({ filter: "highquality", cookie: "MUSIC_U=unused" });
+      return {
+        data: { code: 200, data: { dailySongs: [{ id: 123, name: "Daily" }] } },
+        headers: { "set-cookie": "MUSIC_U=late; Path=/, __csrf=late" },
+      };
+    });
+
+    const songs = await handleHome({ filter: "daily" });
+    expect(songs.map((song) => song.title)).toEqual(["Daily"]);
+    expect(getRuntimeConfig().cookie).toBe("MUSIC_U=fresh; __csrf=c");
+    expect(Widget.storage.get("ncm:serverCookies")).toMatchObject({ __csrf: "new" });
+  });
+
+  for (const renewed of ["fresh", "old"]) {
+    test(`a delayed 301 cannot expire the renewed login with MUSIC_U=${renewed}`, async () => {
+      let attempts = 0;
+      stubHttp(async () => {
+        if (++attempts === 1) {
+          await refreshLoginIfDue(getRuntimeConfig(), DAY_LATER());
+          return { data: { code: 301 } };
+        }
+        return { data: { code: 200 }, headers: { "set-cookie": `MUSIC_U=${renewed}` } };
+      });
+
+      const config = await refreshLoginIfDue(getRuntimeConfig(), DAY_LATER());
+      expect(config.cookie).toBe(`MUSIC_U=${renewed}; __csrf=c`);
+      expect(isLoginExpired()).toBe(false);
+    });
+  }
+
+  test("a login change takes precedence over an optional request's empty fallback", async () => {
+    stubHttp(() => {
+      clearLoginCookie();
+      throw new Error("HTTP 502: bad gateway");
+    });
+    await expect(handleSearch({})).rejects.toThrow(/登录状态已变化|sign-in has changed/i);
   });
 });

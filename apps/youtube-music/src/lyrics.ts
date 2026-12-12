@@ -1,8 +1,8 @@
 import { hasAccountAuth, utf8ToBase64 } from "./auth";
-import { browseById, callInnertube, refreshLoginIfDue } from "./client";
+import { browseById, callInnertube, withLogin } from "./client";
 import { buildAndroidMusicProfile, parseDetailLink } from "./constants";
 import { findAll, findOne, type JsonRecord, textOf } from "./parser";
-import { type CachedLyrics, getCachedLyrics, type RuntimeConfig, setCachedLyrics, syncRuntimeConfig } from "./storage";
+import { type CachedLyrics, getCachedLyrics, type RuntimeConfig, setCachedLyrics } from "./storage";
 
 const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -203,9 +203,9 @@ export function buildSubtitleItems(videoId: string, data: Omit<CachedLyrics, "ca
   return items;
 }
 
-export async function handleSubtitle(params: SubtitleRequestParams): Promise<SubtitleItem[]> {
-  const config = await refreshLoginIfDue(syncRuntimeConfig(params));
+export const handleSubtitle = withLogin(loadLyrics);
 
+async function loadLyrics(params: SubtitleRequestParams, config: RuntimeConfig): Promise<SubtitleItem[]> {
   const parsedLink = params.link ? parseDetailLink(params.link) : null;
   const isYtmSongLink = parsedLink?.kind === "song";
   const isVideoMedia =
@@ -247,6 +247,6 @@ export async function handleSubtitle(params: SubtitleRequestParams): Promise<Sub
     lang: config.language,
   };
 
-  setCachedLyrics(cacheKey, payload);
+  setCachedLyrics(config, cacheKey, payload);
   return buildSubtitleItems(videoId, payload);
 }
