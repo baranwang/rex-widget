@@ -48,6 +48,17 @@ initializeFetchAdapter({
     const parsedUrl = new URL(url);
     const page = Number(parsedUrl.searchParams.get("page"));
     const showId = parsedUrl.searchParams.get("show_id");
+    if (showId === "interrupted") {
+      if (page === 1) throw new Error("Page unavailable");
+      return {
+        data: {
+          total: 40,
+          videos: [rawVideo({ id: "available", title: "正片", seq: 21, category: "综艺", stage: "20250307" })],
+        } as T,
+        statusCode: 200,
+        headers: {},
+      };
+    }
     if (showId === "tv-show") {
       return {
         data: {
@@ -154,6 +165,18 @@ describe("Youku episode routing", () => {
     expect(episodes.map((episode) => episode.episodeNumber)).toEqual([21]);
     expect(calls.filter((url) => url.includes("/shows/videos.json"))).toHaveLength(1);
     expect(calls[0]).toContain("page=2");
+  });
+
+  test("普通剧手选列表也包含第二页的分集", async () => {
+    const episodes = await new YoukuScraper().getEpisodes("showId=tv-show", undefined, { listAll: true });
+
+    expect(episodes.map((episode) => episode.episodeNumber)).toEqual([1, 21]);
+    expect(calls.map((url) => new URL(url).searchParams.get("page"))).toEqual(["1", "2"]);
+  });
+
+  test("综艺前页缺失时不能把后页当成第一期", async () => {
+    const episodes = await new YoukuScraper().getEpisodes("showId=interrupted", 21, { episodeName: "第1期" });
+    expect(episodes).toEqual([]);
   });
 
   test("a variety collection expands bounded pages so stage groups can be numbered", async () => {

@@ -8,9 +8,8 @@ import type { RenRenId as RenrenId } from "./scrapers/renren";
 import type { TencentId } from "./scrapers/tencent";
 import type { YoukuId } from "./scrapers/youku";
 
-export type { BilibiliId, IqiyiId, MgtvId, RenrenId, TencentId, YoukuId };
-export type { ProviderName };
 export { isProviderName, providerNames } from "./provider-metadata";
+export type { BilibiliId, IqiyiId, MgtvId, ProviderName, RenrenId, TencentId, YoukuId };
 
 export type ProviderId = {
   tencent: TencentId;
@@ -58,19 +57,40 @@ export function generateProviderIdString<P extends ProviderName>(
   }
 }
 
-export function collectionProviderIdString(provider: ProviderName, idString: string): string {
+export function splitProviderIdString(provider: ProviderName, idString: string) {
+  const parts = (collection: Record<string, unknown>, hasVideo: boolean) => ({
+    collectionId: generateProviderIdString(provider, collection),
+    hasCollection: Object.values(collection).some(Boolean),
+    hasVideo,
+  });
   switch (provider) {
-    case "tencent":
-      return generateProviderIdString("tencent", { cid: parseProviderIdString("tencent", idString).cid });
-    case "youku":
-      return generateProviderIdString("youku", { showId: parseProviderIdString("youku", idString).showId });
-    case "iqiyi":
-      return generateProviderIdString("iqiyi", { entityId: parseProviderIdString("iqiyi", idString).entityId });
-    case "bilibili":
-      return generateProviderIdString("bilibili", { seasonId: parseProviderIdString("bilibili", idString).seasonId });
-    case "mgtv":
-      return generateProviderIdString("mgtv", { dramaId: parseProviderIdString("mgtv", idString).dramaId });
-    case "renren":
-      return generateProviderIdString("renren", { dramaId: parseProviderIdString("renren", idString).dramaId });
+    case "tencent": {
+      const { cid, vid } = parseProviderIdString(provider, idString);
+      return parts({ cid }, Boolean(vid));
+    }
+    case "youku": {
+      const { showId, vid } = parseProviderIdString(provider, idString);
+      return parts({ showId }, Boolean(vid));
+    }
+    case "iqiyi": {
+      const { entityId, episodeId } = parseProviderIdString(provider, idString);
+      return parts({ entityId }, Boolean(episodeId));
+    }
+    case "bilibili": {
+      const { seasonId, aid, cid } = parseProviderIdString(provider, idString);
+      return parts({ seasonId }, Boolean(aid && cid));
+    }
+    case "mgtv": {
+      const { dramaId, videoId } = parseProviderIdString(provider, idString);
+      return parts({ dramaId }, Boolean(videoId));
+    }
+    case "renren": {
+      const { dramaId, episodeId } = parseProviderIdString(provider, idString);
+      return parts({ dramaId }, episodeId !== undefined);
+    }
   }
+}
+
+export function collectionProviderIdString(provider: ProviderName, idString: string): string {
+  return splitProviderIdString(provider, idString).collectionId;
 }
