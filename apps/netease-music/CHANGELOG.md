@@ -1,5 +1,11 @@
 # @rexnow/netease-music
 
+## 0.4.2
+
+### Patch Changes
+
+- f72b744: 登录页只保留扫码登录，去掉手机验证码登录
+
 ## 0.4.1
 
 ### Patch Changes
