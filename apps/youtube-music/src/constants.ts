@@ -115,7 +115,7 @@ export function buildTvProfile(language?: string): InnertubeClientProfile {
   };
 }
 
-export function buildVisionOsProfile(visitorData: string): InnertubeClientProfile {
+export function buildVisionOsProfile(visitorData: string, anonymous = true): InnertubeClientProfile {
   return {
     client: {
       clientName: "VISIONOS",
@@ -133,11 +133,11 @@ export function buildVisionOsProfile(visitorData: string): InnertubeClientProfil
       "x-youtube-client-name": "101",
       "x-youtube-client-version": "1.02",
     },
-    anonymous: true,
+    ...(anonymous ? { anonymous: true } : {}),
   };
 }
 
-export function buildIosProfile(visitorData: string): InnertubeClientProfile {
+export function buildIosProfile(visitorData: string, anonymous = true): InnertubeClientProfile {
   return {
     client: {
       clientName: "IOS",
@@ -152,7 +152,7 @@ export function buildIosProfile(visitorData: string): InnertubeClientProfile {
       "user-agent": IOS_UA,
       "x-goog-visitor-id": visitorData,
     },
-    anonymous: true,
+    ...(anonymous ? { anonymous: true } : {}),
   };
 }
 

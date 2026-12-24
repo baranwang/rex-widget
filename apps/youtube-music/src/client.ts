@@ -9,6 +9,7 @@ import {
   IOS_UA,
   LOGIN_REFRESH_MARGIN_MS,
   type PlayerTypePreference,
+  VISION_UA,
   WEB_UA,
   YOUTUBE_LOGIN_REFRESH_URL,
   YTM_SITE,
@@ -46,6 +47,7 @@ interface PlayerResponse {
   };
   streamingData?: {
     adaptiveFormats?: AdaptiveFormat[];
+    hlsManifestUrl?: string;
   };
   videoDetails?: {
     videoId?: string;
@@ -315,8 +317,12 @@ async function fetchPlayerWithClient(
   config: RuntimeConfig,
   clientKind: "visionos" | "ios",
   visitorData: string,
+  authenticated = false,
 ): Promise<Omit<CachedAudioStream, "cachedAt">> {
-  const profile = clientKind === "visionos" ? buildVisionOsProfile(visitorData) : buildIosProfile(visitorData);
+  const profile =
+    clientKind === "visionos"
+      ? buildVisionOsProfile(visitorData, !authenticated)
+      : buildIosProfile(visitorData, !authenticated);
   const response = await callInnertube<PlayerResponse>(
     "player",
     { videoId, contentCheckOk: true, racyCheckOk: true },
@@ -326,15 +332,15 @@ async function fetchPlayerWithClient(
   const status = response.playabilityStatus;
   if (status?.status !== "OK") {
     const reason = status?.reason || `YouTube playability status: ${status?.status || "UNKNOWN"}`;
-    const err = new Error(reason) as Error & { unplayable?: boolean };
-    if (status?.status === "UNPLAYABLE" || status?.status === "ERROR") {
-      err.unplayable = true;
-    }
-    throw err;
+    throw new Error(reason);
   }
 
   const chosen = selectBestAudioFormat(response.streamingData?.adaptiveFormats, config.audioFormat);
-  if (!chosen?.url || !chosen.mimeType) {
+  const hlsUrl =
+    typeof response.streamingData?.hlsManifestUrl === "string" ? response.streamingData.hlsManifestUrl.trim() : "";
+  const streamUrl = chosen?.url || hlsUrl;
+  const mimeType = chosen?.mimeType || (hlsUrl ? "application/x-mpegURL" : "");
+  if (!streamUrl || !mimeType) {
     throw new Error(Widget.i18n("YouTube 未返回可直接播放的音频流"));
   }
 
@@ -342,11 +348,11 @@ async function fetchPlayerWithClient(
   const durationSec = details?.lengthSeconds ? Number(details.lengthSeconds) : 0;
 
   return {
-    url: chosen.url,
-    mimeType: chosen.mimeType,
-    bitrate: chosen.bitrate || 0,
+    url: streamUrl,
+    mimeType,
+    bitrate: chosen?.bitrate || 0,
     headers: {
-      "User-Agent": clientKind === "ios" ? IOS_UA : WEB_UA,
+      "User-Agent": clientKind === "ios" ? IOS_UA : VISION_UA,
     },
     ...(Number.isFinite(durationSec) && durationSec > 0 ? { duration: durationSec } : {}),
     ...(details?.title ? { title: details.title } : {}),
@@ -362,37 +368,39 @@ export async function resolveAudioStream(videoId: string, config: RuntimeConfig)
     return cached;
   }
 
-  let visitorData = await getVisitorData(config);
-  try {
-    const stream = await fetchPlayerWithClient(videoId, config, "visionos", visitorData);
-    setCachedStream(config, videoId, stream);
-    return { ...stream, cachedAt: Date.now() };
-  } catch (visionError) {
-    currentLoginToken(config);
-    const unplayable = Boolean((visionError as { unplayable?: boolean })?.unplayable);
-    if (unplayable) {
-      throw visionError;
-    }
-    console.warn(
-      `VISIONOS player failed for ${videoId}, retrying with fresh visitorData / IOS fallback:`,
-      visionError instanceof Error ? visionError.message : String(visionError),
-    );
-    clearCachedVisitorData();
-    visitorData = await getVisitorData(config, true);
+  const hasCookie = hasAccountAuth(config);
+  const attempts: Array<{ client: "visionos" | "ios"; authenticated: boolean; refreshVisitor?: boolean }> = [
+    { client: "visionos", authenticated: false },
+    ...(hasCookie ? [{ client: "visionos" as const, authenticated: true }] : []),
+    { client: "ios", authenticated: false, refreshVisitor: true },
+    ...(hasCookie ? [{ client: "ios" as const, authenticated: true }] : []),
+  ];
 
+  let visitorData = await getVisitorData(config);
+  let firstError: unknown;
+
+  for (const attempt of attempts) {
+    if (attempt.refreshVisitor) {
+      clearCachedVisitorData();
+      visitorData = await getVisitorData(config, true);
+    }
     try {
-      const stream = await fetchPlayerWithClient(videoId, config, "ios", visitorData);
+      const stream = await fetchPlayerWithClient(videoId, config, attempt.client, visitorData, attempt.authenticated);
       setCachedStream(config, videoId, stream);
       return { ...stream, cachedAt: Date.now() };
-    } catch (iosError) {
+    } catch (error) {
       currentLoginToken(config);
+      if (firstError === undefined) {
+        firstError = error;
+      }
       console.warn(
-        `IOS player fallback failed for ${videoId}:`,
-        iosError instanceof Error ? iosError.message : String(iosError),
+        `${attempt.client.toUpperCase()}${attempt.authenticated ? " (cookie)" : ""} player failed for ${videoId}:`,
+        error instanceof Error ? error.message : String(error),
       );
-      throw visionError;
     }
   }
+
+  throw firstError;
 }
 
 function playbackNonce(): string {
