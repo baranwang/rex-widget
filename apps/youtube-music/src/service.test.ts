@@ -1081,4 +1081,119 @@ describe("YouTube Music login sessions", () => {
       expect(storedRefreshToken()).toBe("rotated");
     });
   }
+
+  test("loadDetail retries VISIONOS with Cookie when anonymous player hits bot check (LOGIN_REQUIRED)", async () => {
+    const futureExpire = Math.floor(Date.now() / 1000) + 7200;
+    const playerAttempts: Array<{ client: string; hasAuth: boolean }> = [];
+
+    mockWidgetHttp((options) => {
+      if (options.url.includes("/visitor_id")) {
+        return { responseContext: { visitorData: "VISITOR_BOT" } };
+      }
+      if (options.url.includes("/player")) {
+        const body = options.data as { context: { client: { clientName: string } } };
+        const hasAuth = Boolean(options.headers?.authorization?.startsWith("SAPISIDHASH ") && options.headers?.cookie);
+        playerAttempts.push({ client: body.context.client.clientName, hasAuth });
+        if (!hasAuth) {
+          return { playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you’re not a bot" } };
+        }
+        return {
+          playabilityStatus: { status: "OK" },
+          videoDetails: { videoId: "vid_bot_01", title: "Bot Blocked Track", lengthSeconds: "180" },
+          streamingData: {
+            adaptiveFormats: [
+              {
+                itag: 140,
+                mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+                bitrate: 130000,
+                url: `https://rr1.googlevideo.com/videoplayback?itag=140&expire=${futureExpire}`,
+              },
+            ],
+          },
+        };
+      }
+      return {};
+    });
+
+    await loadCharts({ category: "all", page: "1", cookie: "SAPISID=valid_sapisid" } as LoadChartsParams);
+
+    const detail = (await loadDetail("ytm:song:vid_bot_01")) as VideoItem;
+    expect(detail.videoUrl).toContain("itag=140");
+    expect(detail.customHeaders?.["User-Agent"]).toContain("Version/26.0 Safari/605.1.15");
+    expect(playerAttempts).toEqual([
+      { client: "VISIONOS", hasAuth: false },
+      { client: "VISIONOS", hasAuth: true },
+    ]);
+  });
+
+  test("loadDetail falls back to IOS when VISIONOS returns UNPLAYABLE or authenticated VISIONOS returns 401", async () => {
+    const futureExpire = Math.floor(Date.now() / 1000) + 7200;
+    const playerAttempts: Array<{ client: string; hasAuth: boolean }> = [];
+
+    mockWidgetHttp((options) => {
+      if (options.url.includes("/visitor_id")) {
+        return { responseContext: { visitorData: "VISITOR_FRESH" } };
+      }
+      if (options.url.includes("/player")) {
+        const body = options.data as { context: { client: { clientName: string } } };
+        const hasAuth = Boolean(options.headers?.authorization?.startsWith("SAPISIDHASH "));
+        playerAttempts.push({ client: body.context.client.clientName, hasAuth });
+        if (body.context.client.clientName === "VISIONOS" && !hasAuth) {
+          return { playabilityStatus: { status: "UNPLAYABLE", reason: "需要重新加载页面。" } };
+        }
+        if (body.context.client.clientName === "VISIONOS" && hasAuth) {
+          throw new Error("HTTP 401: Unauthorized");
+        }
+        return {
+          playabilityStatus: { status: "OK" },
+          videoDetails: { videoId: "vid_unplayable_01", title: "Fallback Track", lengthSeconds: "200" },
+          streamingData: {
+            adaptiveFormats: [
+              {
+                itag: 140,
+                mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+                bitrate: 130000,
+                url: `https://rr2.googlevideo.com/videoplayback?itag=140&expire=${futureExpire}`,
+              },
+            ],
+          },
+        };
+      }
+      return {};
+    });
+
+    await loadCharts({ category: "all", page: "1", cookie: "SAPISID=expired_sapisid" } as LoadChartsParams);
+
+    const detail = (await loadDetail("ytm:song:vid_unplayable_01")) as VideoItem;
+    expect(detail.videoUrl).toContain("rr2.googlevideo.com");
+    expect(detail.customHeaders?.["User-Agent"]).toContain("com.google.ios.youtube");
+    expect(playerAttempts).toEqual([
+      { client: "VISIONOS", hasAuth: false },
+      { client: "VISIONOS", hasAuth: true },
+      { client: "IOS", hasAuth: false },
+    ]);
+  });
+
+  test("loadDetail falls back to hlsManifestUrl when adaptiveFormats has no direct audio url", async () => {
+    mockWidgetHttp((options) => {
+      if (options.url.includes("/visitor_id")) {
+        return { responseContext: { visitorData: "VISITOR_HLS" } };
+      }
+      if (options.url.includes("/player")) {
+        return {
+          playabilityStatus: { status: "OK" },
+          videoDetails: { videoId: "vid_hls_01", title: "HLS Track", lengthSeconds: "210" },
+          streamingData: {
+            adaptiveFormats: [{ itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"', bitrate: 130000 }],
+            hlsManifestUrl: "https://manifest.googlevideo.com/api/manifest/hls_variant/example.m3u8",
+          },
+        };
+      }
+      return {};
+    });
+
+    const detail = (await loadDetail("ytm:song:vid_hls_01")) as VideoItem;
+    expect(detail.videoUrl).toBe("https://manifest.googlevideo.com/api/manifest/hls_variant/example.m3u8");
+    expect(detail.playerType).toBeUndefined();
+  });
 });
